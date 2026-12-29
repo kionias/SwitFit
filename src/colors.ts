@@ -24,6 +24,26 @@ export const GOGGLES: (Goggles & { name: string })[] = [
   { name: '와이드 청록', style: 6, color: '#f4f5f6', strap: '#7d878f', lens: '#0f7f80', mirror: true },
 ]
 
+/** The colour of a pattern on a cap whose owner did not choose one. */
+export const capInk = (cap: Suit) => cap.accent ?? (cap.color === '#ffffff' ? '#3b5b9a' : '#ffffff')
+/** Ready-made caps, patterns in the order of `CAP_PRINTS` in Dressing; on a picture `accent` only shows on its button. */
+export const CAPS: (Suit & { name: string })[] = [
+  { name: '오리 화이트', style: 0, color: '#ffffff', accent: '#ffd84d', pattern: 7 },
+  { name: '펭귄 하늘', style: 0, color: '#bfe6fa', accent: '#3a4458', pattern: 8 },
+  { name: '곰돌이 화이트', style: 0, color: '#ffffff', accent: '#c98d5e', pattern: 9 },
+  { name: '고양이 민트', style: 0, color: '#c8f0e2', accent: '#ffb95e', pattern: 10 },
+  { name: '상어 차콜', style: 0, color: '#3c4047', accent: '#5d7fa6', pattern: 11 },
+  { name: '상어 화이트', style: 0, color: '#ffffff', accent: '#5d7fa6', pattern: 11 },
+  { name: '드래곤 블랙', style: 0, color: '#17181b', accent: '#27b58d', pattern: 12 },
+  { name: '인어 화이트', style: 0, color: '#ffffff', accent: '#a586e0', pattern: 13 },
+  { name: '딸기 화이트', style: 0, color: '#ffffff', accent: '#f2455c', pattern: 14 },
+  { name: '꽃다발 화이트', style: 0, color: '#ffffff', accent: '#ff7d9c', pattern: 15 },
+  { name: '토끼 핑크', style: 0, color: '#ffd3dc', accent: '#56b4f0', pattern: 17 },
+  { name: '리본 핑크', style: 0, color: '#f8cdd3', accent: '#8a5f4d', pattern: 4 },
+  { name: '체크 블랙', style: 0, color: '#ffffff', accent: '#17181b', pattern: 3 },
+  { name: '무지 블루', style: 0, color: '#1668b0' },
+]
+
 /** Ready-made swimsuits. Patterns: 1 beams, 2 brushed, 3 flowers, 4 graphic, 5 side panels, 6 fading. */
 export const SWIMSUITS: Record<Look['gender'], (Suit & { name: string })[]> = {
   m: [

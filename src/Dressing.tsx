@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useState } from 'react'
 import type { HallArea } from '../shared/motion'
-import { type Goggles, type Look, NO_BAND, type Outfit, type Suit } from '../shared/protocol'
-import { GOGGLES, PRESETS, SWIMSUITS, WARDROBE } from './colors'
+import { CAP_INKS, type Goggles, type Look, NO_BAND, type Outfit, type Suit } from '../shared/protocol'
+import { CAPS, capInk, GOGGLES, PRESETS, SWIMSUITS, WARDROBE } from './colors'
 import { type Part, type Wash, scrub, toggleWater, washAt } from './shower'
 
 function ColorField({ label, name, value, onChange }: { label: string; name: string; value: string; onChange: (hex: string) => void }) {
@@ -69,7 +69,8 @@ type PickerProps<T> = {
 /** Ready-made products, or a colour for each part. */
 function Picker<T extends object>({ id, item, onChange, products, chip, parts, children }: PickerProps<T>) {
   const [part, setPart] = useState<string>(parts[0][0])
-  const [key, label, hex] = parts.find(([p]) => p === part)!
+  // The chosen part may be gone after changing shape or pattern.
+  const [key, label, hex] = parts.find(([p]) => p === part) ?? parts[0]
   const same = (a: Hues, b: Hues) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => a[k] === b[k])
   return (
     <>
@@ -88,7 +89,7 @@ function Picker<T extends object>({ id, item, onChange, products, chip, parts, c
         </div>
       </fieldset>
       <div className="tabs parts" role="group" aria-label="색을 바꿀 부분">
-        {parts.map(([p, name]) => <button key={p} aria-pressed={part === p} onClick={() => setPart(p)}>{name}</button>)}
+        {parts.map(([p, name]) => <button key={p} aria-pressed={key === p} onClick={() => setPart(p)}>{name}</button>)}
       </div>
       <ColorField label={`${label} 색상`} name={`${id}-${key}`} value={hex} onChange={(c) => onChange({ ...item, [key]: c })} />
       {children?.(key)}
@@ -110,14 +111,15 @@ const GoggleColors = ({ goggles, onChange }: { goggles: Goggles; onChange: (g: G
 )
 
 const PRINTS = ['무지', '빔', '결', '꽃', '그래픽', '옆선', '그라데이션']
-type SuitProps = { id: string; item: Suit; onChange: (s: Suit) => void; products: (Suit & { name: string })[]; /** What the second colour is for, if anything. */ second?: string; /** Until one is chosen. */ plain?: string; printable?: boolean }
-const SuitColors = ({ id, item, onChange, products, second, plain = '#ffffff', printable }: SuitProps) => (
+const CAP_PRINTS = ['무지', '물방울', '하트', '체크', '리본', '물결', '별', '오리', '펭귄', '곰돌이', '고양이', '상어', '드래곤', '인어', '딸기', '꽃다발', '물고기', '토끼']
+type SuitProps = { id: string; item: Suit; onChange: (s: Suit) => void; products: (Suit & { name: string })[]; /** What the second colour is for, if anything. */ second?: string; /** Until one is chosen. */ plain?: string; /** Names of the patterns to choose from. */ prints?: string[] }
+const SuitColors = ({ id, item, onChange, products, second, plain = '#ffffff', prints }: SuitProps) => (
   <>
-    {printable && (
+    {prints && (
       <fieldset>
         <legend>무늬</legend>
         <div className="choices">
-          {PRINTS.map((name, i) => (
+          {prints.map((name, i) => (
             <label key={name}><input type="radio" name={`${id}-pattern`} checked={(item.pattern ?? 0) === i} onChange={() => { const { pattern, ...rest } = item; onChange(i ? { ...rest, pattern: i } : rest) }} />{name}</label>
           ))}
         </div>
@@ -132,7 +134,8 @@ export function LockerPanel({ look, onChange, ...leave }: { look: Look; onChange
   return (
     <Dresser title="탈의실" worn={look} {...leave} onChange={(key, patch) => onChange({ ...look, [key]: { ...look[key], ...patch } })}
       own={(tab) => tab === 'goggles' ? <GoggleColors goggles={look.goggles} onChange={(goggles) => onChange({ ...look, goggles })} />
-        : tab === 'suit' && <SuitColors key={look.gender} id="suit" item={look.suit} products={SWIMSUITS[look.gender]} second="무늬·하의" printable onChange={(suit) => onChange({ ...look, suit })} />}
+        : tab === 'cap' ? <SuitColors id="cap" item={look.cap} products={CAPS} prints={CAP_PRINTS} plain={capInk(look.cap)} second={look.cap.pattern && look.cap.pattern <= CAP_INKS ? '무늬' : undefined} onChange={(cap) => onChange({ ...look, cap })} />
+        : tab === 'suit' && <SuitColors key={look.gender} id="suit" item={look.suit} products={SWIMSUITS[look.gender]} second="무늬·하의" prints={PRINTS} onChange={(suit) => onChange({ ...look, suit })} />}
       tabs={[['suit', '🩱 수영복', SUITS[look.gender]], ['cap', '🌼 수모', ['기본', '줄무늬', '꽃무늬']], ['goggles', '🥽 수경', ['둥근', '레이싱', '마스크', '슬림', '선수용', '각진', '와이드']], ['fins', '🦶 오리발']]}
       more={(tab) => tab === 'fins' && <ColorField label="오리발 끝단 색상" name="fins-tip" value={look.fins.tip} onChange={(tip) => onChange({ ...look, fins: { ...look.fins, tip } })} />} />
   )
@@ -149,7 +152,7 @@ export function HallLockerPanel({ hall, outfit, onChange, ...leave }: { hall: Ha
     const products = tab !== 'band' && WARDROBE[hall][tab]
     if (!products) return null
     const second = { top: '무늬', bottom: outfit.bottom.style > 3 && '속바지', feet: '밑창' }[tab] || undefined
-    return <SuitColors key={tab} id={tab} item={outfit[tab]} products={products} second={second} plain={{ top: '#ffffff', bottom: '#2b3036', feet: '#f2f2f2' }[tab]} printable={tab === 'top'} onChange={(item) => onChange({ ...outfit, [tab]: item })} />
+    return <SuitColors key={tab} id={tab} item={outfit[tab]} products={products} second={second} plain={{ top: '#ffffff', bottom: '#2b3036', feet: '#f2f2f2' }[tab]} prints={tab === 'top' ? PRINTS : undefined} onChange={(item) => onChange({ ...outfit, [tab]: item })} />
   }
   return <Dresser own={own} title={`${hall === 'gym' ? '헬스장' : '요가원'} 탈의실`} tabs={HALL_TABS[hall]} worn={outfit} {...leave} onChange={(key, patch) => onChange({ ...outfit, [key]: { ...outfit[key], ...patch } })} />
 }
