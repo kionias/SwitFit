@@ -181,10 +181,10 @@ const PICTURES: ((p: Pen) => void)[] = [
   },
 ]
 
-/** The whole cap, for patterns, and three round patches of it, for pictures: in front and behind each ear. */
+/** The whole cap, for patterns, and two round patches of it, for pictures: one on each side of the head. */
 const dome = new SphereGeometry(R, 36, 16, 0, Math.PI * 2, 0, DOWN)
 const PATCH = 0.54
-const patches = mergeGeometries([0, 1, 2].map((i) => {
+const patches = mergeGeometries([1, -1].map((side) => {
   const g = new SphereGeometry(R, 28, 8, 0, Math.PI * 2, 0, PATCH)
   const { position: p, uv } = g.attributes
   // Flat round the middle of the patch, so nothing is stretched.
@@ -194,7 +194,7 @@ const patches = mergeGeometries([0, 1, 2].map((i) => {
     uv.setXY(n, 0.5 + p.getX(n) * k, 0.5 - p.getZ(n) * k)
   }
   const lean = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.98)
-  const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), (i / 3) * Math.PI * 2)
+  const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), side * Math.PI / 2)
   return g.applyMatrix4(new Matrix4().makeRotationFromQuaternion(turn.multiply(lean)))
 }))
 
