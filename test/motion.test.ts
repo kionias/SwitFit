@@ -133,6 +133,14 @@ describe('kickboard', () => {
   })
 })
 
+test('a board is left behind under water', () => {
+  const held = withGear(standing(0, -2), 'board', true, 0)
+  expect(startSwim(held, 1, 2, 'under', 0).board).toBeUndefined()
+  expect(startDive(held, 1, 2, 'under', 0).board).toBeUndefined()
+  expect(joinSwim(held, swim({ stroke: 'under' }), 1, 5000).board).toBeUndefined()
+  expect(withGear(swim({ stroke: 'under' }), 'board', true, 5000)).not.toHaveProperty('board')
+})
+
 describe('fins and snorkel', () => {
   test('fins make every stroke faster', () => {
     for (const stroke of ['free', 'back', 'breast', 'fly'] as const) {

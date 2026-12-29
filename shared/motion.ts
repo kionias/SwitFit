@@ -1,5 +1,5 @@
 export type Point = { x: number; z: number }
-export type Stroke = 'free' | 'back' | 'breast' | 'fly'
+export type Stroke = 'free' | 'back' | 'breast' | 'fly' | 'under'
 /** Rooms for training together, each behind a private locker room. */
 export type HallArea = 'gym' | 'yoga'
 /** The locker rooms and shower are private: only the plaza, pool, gym, and yoga room have positions friends can see. */
@@ -40,11 +40,12 @@ export const LANES = 6
 export const TRACKS = 5
 export const POOL = { halfWidth: 7.5, length: 25 }
 export const DECK = { halfWidth: 11.5, minZ: -5, maxZ: 30 }
-export const SPEED: Record<Stroke, number> = { free: 1.5, fly: 1.4, back: 1.25, breast: 1.1 }
+export const SPEED: Record<Stroke, number> = { free: 1.5, fly: 1.4, back: 1.25, breast: 1.1, under: 1.3 }
 const BOARD_SPEED = 0.6
 const FINS_SPEED = 1.8
 export const BLOCK_Z = -0.85
-const READY_MS = 1300
+/** On the block: long enough to say "Take your marks" before the whistle. */
+export const READY_MS = 2600
 const FLY_MS = 750
 const DIVE_TO = 3.5
 export const REACH = 1.5
@@ -58,6 +59,9 @@ export const BENCHES = [0.66, -0.66, 2, -2].map((a) => ({ x: Math.sin(a) * 8.8, 
 export const SEATS = BENCHES.flatMap(({ a }) => [-0.75, 0, 0.75].map((side) => ({
   x: Math.sin(a) * (8.8 - 0.24) + Math.cos(a) * side, z: Math.cos(a) * (8.8 - 0.24) - Math.sin(a) * side, heading: a + Math.PI,
 })))
+/** Three seats on each of the benches along the left side of the pool, looking at the water. */
+export const POOL_BENCHES: readonly Point[] = [6, 12.5, 19].map((z) => ({ x: -11.1, z }))
+export const POOL_SEATS = POOL_BENCHES.flatMap(({ x, z }) => [-0.75, 0, 0.75].map((side) => ({ x: x + 0.24, z: z + side, heading: Math.PI / 2 })))
 export const POOL_DOOR: Point = { x: 0, z: 13.2 }
 /** Directions from the fountain to the two smaller buildings, in radians from +z. */
 export const HALL_ANGLE: Record<HallArea, number> = { gym: 1.32, yoga: -1.32 }
@@ -250,7 +254,7 @@ export function sample(act: Act, now: number): Pose {
       return pose.moving || act.use === undefined ? pose : { ...pose, heading: SEATS[act.use].heading }
     }
     const pose = walkPath(route(act) ?? [act.from, act.to], ms === 0 ? 1 : (now - act.t0) / ms)
-    if (!act.room) return pose
+    if (!act.room) return pose.moving || act.use === undefined ? pose : { ...pose, heading: POOL_SEATS[act.use].heading }
     // Machines face the aisle in front of them, mats the teacher.
     return { ...pose, inWater: false, heading: pose.moving || act.use === undefined ? pose.heading : act.room === 'gym' ? 0 : YOGA_TURN }
   }
@@ -307,9 +311,9 @@ export function startMove(prev: Act, to: Point, now: number, area: Area = 'pool'
   return area === 'plaza' ? { k: 'move', from, to: clampPlaza(to), t0: now, plaza: true } : { k: 'move', from, to: clampPoint(to), t0: now, ...worn(prev) }
 }
 
-/** Walk to a machine or mat and start exercise or pose `use` there, or to seat `use` in the plaza. */
-export const startUse = (prev: Act, area: HallArea | 'plaza', use: number, { x, z }: Point, now: number): MoveAct =>
-  ({ k: 'move', from: pointAt(prev, now), to: { x, z }, t0: now, ...(area === 'plaza' ? { plaza: true } : { room: area }), use })
+/** Walk to a machine or mat and start exercise or pose `use` there, or to seat `use` in the plaza or by the pool. Gear stays on by the pool. */
+export const startUse = (prev: Act, area: HallArea | 'plaza' | 'pool', use: number, { x, z }: Point, now: number): MoveAct =>
+  ({ k: 'move', from: pointAt(prev, now), to: { x, z }, t0: now, ...(area === 'plaza' ? { plaza: true } : area === 'pool' ? worn(prev) : { room: area }), use })
 
 const ashore = (prev: Act, from: Point, now: number): { ashore?: true } =>
   !inPool(from) || (prev.k === 'swim' && prev.ashore && now < prev.t0 + prev.enterMs) ? { ashore: true } : {}
@@ -330,17 +334,23 @@ export function spawn(area: Area, index: number, now: number): MoveAct {
   return { k: 'move', from: spot, to: spot, t0: now, plaza: true }
 }
 
+/** A board floats, so it cannot be taken under. */
+const noBoard = <T extends Act>(act: T): T => {
+  if (act.k === 'swim' && act.stroke === 'under') delete act.board
+  return act
+}
+
 export function startSwim(prev: Act, lane: number, track: number, stroke: Stroke, now: number): SwimAct {
   const from = pointAt(prev, now)
   // Already on the way to this block: only the stroke after the dive changes.
-  if (prev.k === 'swim' && prev.dive && prev.lane === lane && prev.track === track && now < prev.t0 + prev.enterMs) return { ...prev, stroke }
+  if (prev.k === 'swim' && prev.dive && prev.lane === lane && prev.track === track && now < prev.t0 + prev.enterMs) return noBoard({ ...prev, stroke })
   const base = { k: 'swim' as const, from, lane, track, stroke, t0: now, ...worn(prev) }
   if (prev.k === 'swim' && prev.lane === lane && prev.track === track && now >= prev.t0 + prev.enterMs) {
     const { z, dir } = lapAt(prev, now)
-    return { ...base, z0: z, dir, enterMs: 0, past: pastOf(prev, now) }
+    return noBoard({ ...base, z0: z, dir, enterMs: 0, past: pastOf(prev, now) })
   }
   const z0 = clamp(from.z, 0, POOL.length)
-  return { ...base, ...ashore(prev, from, now), z0, dir: z0 < POOL.length / 2 ? 1 : -1, enterMs: enterMsFor(distance(from, { x: trackX(lane, track), z: z0 })) }
+  return noBoard({ ...base, ...ashore(prev, from, now), z0, dir: z0 < POOL.length / 2 ? 1 : -1, enterMs: enterMsFor(distance(from, { x: trackX(lane, track), z: z0 })) })
 }
 
 export function joinSwim(prev: Act, leader: SwimAct, track: number, now: number): SwimAct {
@@ -353,19 +363,20 @@ export function joinSwim(prev: Act, leader: SwimAct, track: number, now: number)
     enterMs = Math.max(enterMsFor(distance(from, meeting)), leader.t0 + leader.enterMs - now)
   }
   const { z, dir } = lapAt(leader, now + enterMs)
-  return { k: 'swim', from, lane: leader.lane, track, stroke: leader.stroke, z0: z, dir, t0: now, enterMs, ...ashore(prev, from, now), ...worn(leader, ['board', 'fins']), ...worn(prev, ['snorkel']) }
+  return noBoard({ k: 'swim', from, lane: leader.lane, track, stroke: leader.stroke, z0: z, dir, t0: now, enterMs, ...ashore(prev, from, now), ...worn(leader, ['board', 'fins']), ...worn(prev, ['snorkel']) })
 }
 
 export function startDive(prev: Act, lane: number, track: number, stroke: Stroke, now: number): SwimAct {
   const from = pointAt(prev, now)
   const walkMs = Math.max(300, (length(toBlock(from, lane)) / ENTER_SPEED) * 1000)
-  return { k: 'swim', from, lane, track, stroke, z0: DIVE_TO, dir: 1, t0: now, enterMs: walkMs + READY_MS + FLY_MS, dive: { walkMs }, ...worn(prev) }
+  return noBoard({ k: 'swim', from, lane, track, stroke, z0: DIVE_TO, dir: 1, t0: now, enterMs: walkMs + READY_MS + FLY_MS, dive: { walkMs }, ...worn(prev) })
 }
 
 /** Puts gear on or off without interrupting what I am doing. */
 export function withGear(act: Act, gear: Gear, on: boolean, now: number): Act {
   const next: Act = { ...act, [gear]: true }
   if (!on) delete next[gear]
+  noBoard(next)
   if (act.k === 'move' || now < act.t0 + act.enterMs) return next
   const { z, dir } = lapAt(act, now)
   const { dive: _dive, ...swim } = next as SwimAct

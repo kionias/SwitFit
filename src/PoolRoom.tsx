@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Act, type Area, DOORS, LANES, POOL, type Point, REACH, SEATS, type Stroke, ballAt, inUse, isHall, moveMs, sample } from '../shared/motion'
+import { type Act, type Area, DOORS, LANES, POOL, POOL_SEATS, type Point, REACH, READY_MS, SEATS, type Stroke, ballAt, inUse, isHall, moveMs, sample } from '../shared/motion'
 import { COUNT, type ErrorCode, type Player } from '../shared/protocol'
 import { HallLockerPanel, LockerPanel, ShowerPanel } from './Dressing'
 import { Hud } from './Hud'
@@ -112,9 +112,24 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
     return () => clearTimeout(id)
   }, [act, sound])
 
+  // The coach starts me off the block: the words, then the whistle I leave on. A change of stroke or gear keeps `t0`.
+  const [call, setCall] = useState('')
+  const diving = act?.k === 'swim' && act.dive ? act : undefined
+  const onBlock = diving && diving.t0 + diving.dive!.walkMs
+  useEffect(() => {
+    if (onBlock === undefined || !conn) return
+    const wait = onBlock - conn.now()
+    // Nothing is said after the start, such as on coming back to the page.
+    if (wait + READY_MS < 0) return
+    const words = setTimeout(() => { setCall('Take your marks'); sound.speak('테이크 유어 마크스', 'Take your marks') }, wait)
+    const whistle = setTimeout(() => { setCall('삐익! 🏁'); sound.whistle(1) }, wait + READY_MS - 100)
+    const quiet = setTimeout(() => setCall(''), wait + READY_MS + 1200)
+    return () => { clearTimeout(words); clearTimeout(whistle); clearTimeout(quiet); setCall('') }
+  }, [onBlock, conn, sound])
+
   // Water moving with every stroke while I swim.
   useEffect(() => {
-    if (act?.k !== 'swim' || !conn) return
+    if (act?.k !== 'swim' || act.stroke === 'under' || !conn) return
     const both = act.stroke === 'breast' || act.stroke === 'fly'
     const every = (BEAT[act.stroke] * 1000) / (act.board ? 3 : both ? 1 : 2)
     let id: ReturnType<typeof setTimeout>
@@ -215,20 +230,21 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   const teaching = lessonDone ? `${asked} 완료! 잘했어요 👏` : `${me ? `${me.name}님, ` : ''}${asked} 해 볼까요?`
   useEffect(() => { if (asked) sound.speak(lessonDone ? '잘했어요!' : `${asked}, 해 볼까요?`) }, [asked, lessonDone, sound])
   const use = useCallback((n: number) => conn?.send({ t: 'use', n }), [conn])
-  const seat = area === 'plaza' && act ? inUse(act) : undefined
+  const seats = area === 'pool' ? POOL_SEATS : SEATS
+  const seat = (area === 'plaza' || area === 'pool') && act ? inUse(act) : undefined
   /** The free seat closest to where I tapped, or to me. */
   const sit = (near?: Point) => {
     if (!conn || !me) return
     const p = near ?? sample(me.act, conn.now())
-    const taken = [...state!.players.values()].filter((f) => f.id !== me.id && f.area === 'plaza').map((f) => inUse(f.act))
-    const far = (n: number) => Math.hypot(SEATS[n].x - p.x, SEATS[n].z - p.z)
-    const [n] = SEATS.map((_, i) => i).filter((i) => !taken.includes(i)).sort((a, b) => far(a) - far(b))
+    const taken = [...state!.players.values()].filter((f) => f.id !== me.id && f.area === area).map((f) => inUse(f.act))
+    const far = (n: number) => Math.hypot(seats[n].x - p.x, seats[n].z - p.z)
+    const [n] = seats.map((_, i) => i).filter((i) => !taken.includes(i)).sort((a, b) => far(a) - far(b))
     if (n === undefined) setNotice('빈자리가 없어요. 친구가 일어나면 앉을 수 있어요.')
     else if (n !== seat) use(n)
   }
   const stand = () => {
     if (seat === undefined) return
-    const { x, z, heading } = SEATS[seat]
+    const { x, z, heading } = seats[seat]
     move({ x: x + Math.sin(heading) * 0.9, z: z + Math.cos(heading) * 0.9 })
   }
   const spoken = area === 'pool' ? orderText(order) : ''
@@ -245,7 +261,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   }
   return (
     <>
-      {conn && <Scene room={state ?? undefined} now={conn.now} area={area} look={look} wash={wash} warned={warned} order={hall ? teaching : coaching} outfits={outfits} goal={goal}
+      {conn && <Scene room={state ?? undefined} now={conn.now} area={area} look={look} wash={wash} warned={warned} order={hall ? teaching : call || coaching} starting={!!call} outfits={outfits} goal={goal}
         onLane={(lane, at) => (holding ? conn.send({ t: 'throw', to: at }) : swim(lane))} onFloor={aim} onPick={(id) => {
           const p = holding && state?.players.get(id)
           if (p) {

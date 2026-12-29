@@ -185,6 +185,8 @@ type Props = {
   /** Shared words of the pool staff: whom the lifeguard is calling, and the coach's order. */
   warned?: Player | null
   order?: string
+  /** The coach is sending me off the block. */
+  starting?: boolean
   /** What I am trying on for the gym or yoga, and the machine or pose I am asked for there. */
   outfits?: Record<HallArea, Outfit>
   goal?: number
@@ -200,7 +202,7 @@ type Props = {
 
 const said = (what: number | string) => (typeof what === 'string' ? what : SAYINGS[what])
 
-export default function Scene({ room, area = 'plaza', now, look, wash, warned, order, outfits, goal = 0, onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit }: Props) {
+export default function Scene({ room, area = 'plaza', now, look, wash, warned, order, starting, outfits, goal = 0, onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit }: Props) {
   const latest = useRef({ onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit })
   latest.current = { onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit }
   // Never change, so the room's once-a-second refresh does not rebuild every person and building.
@@ -229,7 +231,7 @@ export default function Scene({ room, area = 'plaza', now, look, wash, warned, o
     'yoga-locker': () => look && <Locker look={look} face={face} hall="yoga" outfit={outfits?.yoga} />,
     gym: () => room && <Gym players={room.players} now={now} goal={goal} tag={tag} onFloor={on.floor} onUse={on.use} />,
     yoga: () => <Yoga now={now} goal={goal} tag={tag} onFloor={on.floor} />,
-    pool: () => <Pool onLane={on.lane} onFloor={on.floor} onBlock={on.block} onBoard={on.board} />,
+    pool: () => <Pool onLane={on.lane} onFloor={on.floor} onBlock={on.block} onBoard={on.board} onSit={on.sit} />,
   }
   // 0: everything, 1: fewer pixels, 2: no shadows either.
   const [saving, setSaving] = useState(0)
@@ -243,7 +245,7 @@ export default function Scene({ room, area = 'plaza', now, look, wash, warned, o
       <Follow act={me?.area === area ? me.act : undefined} area={area} now={now} tour={!room} />
       <group key={area}>{place[area]()}</group>
       {area === 'pool' && ball && <Ball ball={ball} players={room.players} now={now} onBall={on.ball} />}
-      {area === 'pool' && room && <Staff players={room.players} now={now} warned={warned?.id ?? null} tag={tag} />}
+      {area === 'pool' && room && <Staff players={room.players} now={now} warned={warned?.id ?? null} starting={starting} tag={tag} />}
       {players.map((p) => (
         <Swimmer key={p.id} player={p} now={now} self={p.id === me?.id} talking={room!.sayings.has(p.id)} holding={!!ball && 'holder' in ball && ball.holder === p.id} tag={tag} onPick={on.pick} />
       ))}

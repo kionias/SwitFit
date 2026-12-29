@@ -205,11 +205,14 @@ export function createSound() {
       }
     },
     /** Only voices on this device: others would send the words to a server. */
-    speak(text: string) {
+    speak(text: string, english?: string) {
       if (muted || document.hidden || typeof speechSynthesis === 'undefined') return
-      const voice = speechSynthesis.getVoices().find((v) => v.lang.startsWith('ko') && v.localService)
+      const local = (lang: string) => speechSynthesis.getVoices().find((v) => v.lang.startsWith(lang) && v.localService)
+      // `english` is said by an English voice where there is one; otherwise the Korean voice reads `text`.
+      const own = english ? local('en') : undefined
+      const voice = own ?? local('ko')
       if (!voice) return
-      const words = new SpeechSynthesisUtterance(text)
+      const words = new SpeechSynthesisUtterance(own ? english : text)
       words.voice = voice
       words.lang = voice.lang
       words.volume = 0.8

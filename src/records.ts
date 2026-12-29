@@ -13,7 +13,7 @@ export function addSwim(records: DayRecord[], act: Act, since: number, until: nu
   if (act.k !== 'swim') return records
   const meters = distanceAt(act, until) - distanceAt(act, since)
   if (meters <= 0) return records
-  const old = records.find((r) => r.day === day) ?? { day, meters: { free: 0, back: 0, breast: 0, fly: 0 }, swimMs: 0 }
+  const old = records.find((r) => r.day === day) ?? { day, meters: { free: 0, back: 0, breast: 0, fly: 0, under: 0 }, swimMs: 0 }
   const next = {
     day,
     meters: { ...old.meters, [act.stroke]: old.meters[act.stroke] + meters },
@@ -63,5 +63,6 @@ const isRecord = (r: any): r is DayRecord =>
 
 export function loadRecords(): DayRecord[] {
   const saved = read(KEY)
-  return Array.isArray(saved) ? saved.filter(isRecord) : []
+  // Records from before underwater swimming have no metres for it.
+  return Array.isArray(saved) ? saved.map((r) => r?.meters ? { ...r, meters: { under: 0, ...r.meters } } : r).filter(isRecord) : []
 }

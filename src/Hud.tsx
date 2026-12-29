@@ -16,7 +16,7 @@ const whereIs = (p: Player) => {
   if (p.act.k === 'swim') return '수영 중'
   const n = inUse(p.act)
   return {
-    plaza: n === undefined ? '광장' : '앉아서 쉬는 중', locker: '탈의실', shower: '샤워장', pool: '쉬는 중', 'gym-locker': '헬스장 탈의실', 'yoga-locker': '요가원 탈의실',
+    plaza: n === undefined ? '광장' : '앉아서 쉬는 중', locker: '탈의실', shower: '샤워장', pool: n === undefined ? '쉬는 중' : '벤치에 앉아 쉬는 중', 'gym-locker': '헬스장 탈의실', 'yoga-locker': '요가원 탈의실',
     gym: n === undefined ? '헬스장' : `${EXERCISES[n].name} 중`, yoga: n === undefined ? '요가원' : `${YOGA[n].name} 중`,
   }[p.area]
 }
@@ -40,7 +40,7 @@ type Props = {
   /** The machine or pose the coach asks for. */
   goal: number
   onUse: (n: number) => void
-  /** On a bench in the plaza; `onSit` sits down or stands up. */
+  /** On a bench in the plaza or by the pool; `onSit` sits down or stands up. */
   seated: boolean
   onSit: () => void
   stroke: Stroke
@@ -65,8 +65,8 @@ export function Hud({ state, me, area, holding, coach, goal, onUse, seated, onSi
   const [panel, setPanel] = useState<Panel>(null)
   const [words, setWords] = useState('')
   const [muted, setMuted] = useState(sound.muted)
-  // Face up, a front snorkel would only fill with water; it comes back with the next stroke.
-  const faceUp = (me?.act.k === 'swim' ? me.act.stroke : stroke) === 'back'
+  // Face up or under water, a front snorkel would only fill with water; it comes back with the next stroke.
+  const style = me?.act.k === 'swim' ? me.act.stroke : stroke
   const friends = [...(state?.players.values() ?? [])].filter((p) => p.id !== me?.id)
   const pickedFriend = friends.find((p) => p.id === picked)
   const hall: HallArea | null = isHall(area) ? area : null
@@ -208,7 +208,7 @@ export function Hud({ state, me, area, holding, coach, goal, onUse, seated, onSi
         <p className="hint">
           {me?.act.k === 'swim' ? `${me.act.lane + 1}번 레인${me.act.board ? ' · 킥판 발차기' : ''} · 이번 수영 ${meters(recorder.session.meters)} · ${clock(recorder.session.ms)}`
             : holding ? '던질 곳이나 친구를 눌러 공을 던지세요'
-              : <>레인은 수영, 스타트대는 다이빙, 바닥은 걷기<span className="keys"> (숫자 키 1~6)</span></>}
+              : <>레인은 수영, 스타트대는 다이빙, 바닥은 걷기, 벤치는 앉기<span className="keys"> (숫자 키 1~6)</span></>}
         </p>
         <div className="bar">
           <div className="strokes" role="group" aria-label="영법">
@@ -216,12 +216,13 @@ export function Hud({ state, me, area, holding, coach, goal, onUse, seated, onSi
           </div>
           <div className="strokes" role="group" aria-label="장비">
             {GEAR_NAMES.map(([g, label]) => {
-              const off = g === 'snorkel' && faceUp
+              const off = (g === 'snorkel' && (style === 'back' || style === 'under')) || (g === 'board' && style === 'under')
               return <button key={g} disabled={off} aria-pressed={!off && !!me?.act[g]} onClick={() => onGear(g)}>{label}</button>
             })}
           </div>
           <div className="actions">
             <button onClick={onDive}>스타트</button>
+            <button disabled={!me} onClick={onSit}>{seated ? '일어서기' : '앉기'}</button>
             <button disabled={me?.act.k !== 'swim'} onClick={onRest}>쉬기</button>
             <button onClick={onBall}>{holding ? '던지기' : '공'}</button>
             <button aria-expanded={panel === 'say'} onClick={() => toggle('say')}>인사</button>

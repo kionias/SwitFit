@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { FOUNTAIN_R, type MoveAct, PLAZA_R, SEATS, moveMs, sample, startMove, startUse } from '../shared/motion'
+import { DECK, FOUNTAIN_R, type MoveAct, PLAZA_R, POOL, POOL_SEATS, SEATS, inPool, moveMs, sample, startMove, startUse } from '../shared/motion'
 
 const at = { k: 'move', from: { x: 0, z: -7 }, to: { x: 0, z: -7 }, t0: 0, plaza: true } satisfies MoveAct
 
@@ -22,6 +22,20 @@ test('walks to a seat and then looks towards the fountain', () => {
     expect(Math.hypot(x - seat.x, z - seat.z)).toBeCloseTo(0)
     // A step ahead is closer to the fountain.
     expect(Math.hypot(x + Math.sin(heading), z + Math.cos(heading))).toBeLessThan(Math.hypot(x, z) - 0.9)
+  })
+})
+
+test('nine seats by the pool, reached from the deck or the water, looking at the pool', () => {
+  expect(POOL_SEATS).toHaveLength(9)
+  for (const from of [{ x: 9.5, z: 2 }, { x: -6, z: 10 }]) POOL_SEATS.forEach((seat, n) => {
+    expect(inPool(seat)).toBe(false)
+    expect(Math.abs(seat.x)).toBeLessThanOrEqual(DECK.halfWidth)
+    const act = startUse({ k: 'move', from, to: from, t0: 0 }, 'pool', n, seat, 1000)
+    expect(act).toEqual({ k: 'move', from, to: { x: seat.x, z: seat.z }, t0: 1000, use: n })
+    const { x, z, moving, heading } = sample(act, 1000 + moveMs(act) + 1)
+    expect([moving, x, z]).toEqual([false, seat.x, seat.z])
+    expect(x + Math.sin(heading)).toBeGreaterThan(x + 0.9)
+    expect(Math.abs(x)).toBeGreaterThan(POOL.halfWidth)
   })
 })
 

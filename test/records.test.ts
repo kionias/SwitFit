@@ -78,6 +78,10 @@ describe('storage', () => {
   })
   test.each([null, '{', '3', '{"a":1}', '[1]', '[{"day":"x"}]', '[{"day":"2026-12-29","meters":{"free":"9"},"swimMs":1}]'])(
     'damaged value %j reads as empty', (v) => { stub(v); expect(loadRecords()).toEqual([]) })
+  test('records saved before underwater swimming are kept', () => {
+    stub(JSON.stringify([{ day, meters: { free: 9, back: 0, breast: 0, fly: 0 }, swimMs: 6000 }]))
+    expect(loadRecords()).toEqual([{ day, meters: { free: 9, back: 0, breast: 0, fly: 0, under: 0 }, swimMs: 6000 }])
+  })
   test('blocked storage does not throw', () => {
     vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } })
     expect(loadRecords()).toEqual([])

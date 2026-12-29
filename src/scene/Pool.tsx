@@ -4,7 +4,7 @@ import {
   type BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry,
   type InstancedMesh, MeshStandardMaterial, Object3D, Path, RepeatWrapping, SRGBColorSpace, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
 } from 'three'
-import { BLOCK_Z, DECK, LANES, POOL, type Point } from '../../shared/motion'
+import { BLOCK_Z, DECK, LANES, POOL, POOL_BENCHES, type Point } from '../../shared/motion'
 import { DECK_Y, Landscape, Occluder, Bench, box, calm, chrome, painted, plant, once, tap } from './kit'
 import { model, part } from './shapes'
 import { GUARD_AT } from './Staff'
@@ -205,9 +205,9 @@ const tilesOnce = once(() => {
 const wallsOnce = once(() => [0, 1, 2, 3].map(() => [textured(plaster.clone(), 'plaster', 6), painted.clone()]))
 const cornersOnce = once(() => [0, 1, 2, 3].map(() => corner.clone()))
 
-type Props = { onLane?: (lane: number, at: Point) => void; onFloor?: (p: Point) => void; onBlock?: (lane: number) => void; onBoard?: () => void }
+type Props = { onLane?: (lane: number, at: Point) => void; onFloor?: (p: Point) => void; onBlock?: (lane: number) => void; onBoard?: () => void; onSit?: (near: Point) => void }
 
-export const Pool = memo(function Pool({ onLane, onFloor, onBlock, onBoard }: Props) {
+export const Pool = memo(function Pool({ onLane, onFloor, onBlock, onBoard, onSit }: Props) {
   const side = sideOnce()
   const end = endOnce()
   const p = pOnce()
@@ -270,7 +270,7 @@ export const Pool = memo(function Pool({ onLane, onFloor, onBlock, onBoard }: Pr
       {Array.from({ length: LANES }, (_, i) => (
         <mesh key={i} geometry={p.block} material={painted} position={[-POOL.halfWidth + (i + 0.5) * LANE_W, DECK_Y, BLOCK_Z]} castShadow receiveShadow onClick={tap(() => onBlock?.(i))} />
       ))}
-      {[6, 12.5, 19].map((z) => <Bench key={z} position={[-11.1, DECK_Y, z]} />)}
+      {POOL_BENCHES.map(({ x, z }) => <group key={z} onClick={tap((e) => onSit?.({ x: e.point.x, z: e.point.z }))}><Bench position={[x, DECK_Y, z]} /></group>)}
       {([[-10.7, 29.3, 1.6], [10.4, 29.1, 1.4], [-11, -4, 1.3], [-11, 25, 1.1]] as const).map(([x, z, s]) => (
         <Occluder key={`${x},${z}`}><mesh geometry={plant} material={painted} position={[x, DECK_Y, z]} scale={s} castShadow receiveShadow /></Occluder>
       ))}

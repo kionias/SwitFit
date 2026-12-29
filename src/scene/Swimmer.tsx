@@ -71,6 +71,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     const lying = pose.inWater && pose.moving
     // Keep the 1 m body from poking through the walls during turns.
     const turn = lying ? turnAt(act, t) : null
+    const under = act.k === 'swim' && act.stroke === 'under'
     const z = turn ? turn.z : pose.inWater ? Math.min(24.4, Math.max(0.6, pose.z)) : pose.z
     root.current!.position.set(pose.x, 0, z)
     if (turn) root.current!.rotation.y = turn.heading
@@ -82,8 +83,8 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     const b = body.current!
     const { armL, armR, legL, legR, head, board, finL, finR, snorkel, joints } = parts.current
     const there = act.k === 'move' && use !== undefined && !pose.moving
-    const seated = there && !!act.plaza
-    const training = there && !act.plaza
+    const seated = there && !act.room
+    const training = there && !!act.room
     if (!training) {
       doing.current = null
       b.position.x = b.position.z = b.rotation.z = 0
@@ -105,7 +106,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     const tuck = turn ? Math.sin(turn.k * Math.PI) ** 2 : 0
     if (turn) {
       b.rotation.x = Math.PI / 2 - tuck * 0.95
-      b.position.y = 0.02 - tuck * 0.16
+      b.position.y = (under ? l!.lift : 0.02) - tuck * 0.16
     }
     roll.current!.rotation.y = turnTowards(roll.current!.rotation.y, l?.roll ?? 0, k)
 
@@ -165,7 +166,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
       b.position.copy(since < 1 ? place.lerp(d.at, 1 - since) : place)
       b.rotation.set(f[0], 0, f[1])
     } else if (hall) head!.position.set(0, HEAD_Y, 0)
-    if (snorkel) snorkel.visible = !!act.snorkel && !onBack
+    if (snorkel) snorkel.visible = !!act.snorkel && !onBack && !under
     for (const fin of [finL, finR]) {
       if (!fin) continue
       fin.visible = !!act.fins
@@ -195,13 +196,13 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
       })
     }
     // On the pool floor while in the water, right under the feet on the deck.
-    const under = shade.current!
-    under.visible = !dive
-    under.position.y = pose.inWater ? -DEPTH + 0.02 : DECK_Y + 0.012
-    under.material = pose.inWater ? mat.shade : mat.contact
-    under.scale.set(pose.inWater ? 1 : 0.75, pose.inWater ? 1.7 : 0.75, 1)
+    const floor = shade.current!
+    floor.visible = !dive
+    floor.position.y = pose.inWater ? -DEPTH + 0.02 : DECK_Y + 0.012
+    floor.material = pose.inWater ? mat.shade : mat.contact
+    floor.scale.set(pose.inWater ? 1 : 0.75, pose.inWater ? 1.7 : 0.75, 1)
     const ring = wake.current!
-    ring.visible = pose.inWater
+    ring.visible = pose.inWater && !(under && lying)
     const phase = Math.abs((seconds * (lying ? 1.1 : 0.45) + pose.x) % 1)
     // A dive opens with one big splash that settles within a second.
     const burst = act.k === 'swim' && act.dive && lying ? Math.max(0, 1 - (t - act.t0 - act.enterMs) / 900) : 0
@@ -210,8 +211,8 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
 
     // Kicked-up drops behind the feet, each on its own little arc.
     const spray = drops.current!
-    spray.visible = lying
-    if (lying) {
+    spray.visible = lying && !under
+    if (spray.visible) {
       const big = 1 + burst * 2.2
       for (let i = 0; i < DROPS; i++) {
         const life = (seconds * 1.7 + i / DROPS) % 1
