@@ -70,6 +70,8 @@ const PRINTS = [
   'float n = noise3(vec3(q.x * 26.0, q.y * 60.0, 3.0)); float k = noise3(vec3(q.x * 40.0 + 9.0, q.y * 75.0, 8.0)); m = max(step(0.56, n), step(0.6, k) * 0.45);',
   // Panels down both sides.
   'float side = abs(vSpot.x) / max(0.001, length(vSpot.xz)); m = smoothstep(0.8, 0.82, side);',
+  // Fading into the second colour from the shoulders down; `lift` is where an arm or leg hangs on the body.
+  'float lift = R < 0.06 ? 0.14 : R < 0.1 ? -0.15 : 0.0; m = 1.0 - smoothstep(-0.16, 0.12, vSpot.y + lift);',
 ]
 /** Prints `pattern` (from 1) in `second` on cloth about `radius` round. */
 export function printed(material: MeshStandardMaterial, pattern: number, radius: number, second: Color): MeshStandardMaterial {
@@ -81,7 +83,7 @@ export function printed(material: MeshStandardMaterial, pattern: number, radius:
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform vec3 uSecond;\n${COMMON}`)
       .replace('#include <color_fragment>', `
-        { vec2 q = vec2(atan(vSpot.x, vSpot.z) * ${radius.toFixed(3)}, vSpot.y); float m = 0.0; ${PRINTS[pattern - 1]}
+        { const float R = ${radius.toFixed(3)}; vec2 q = vec2(atan(vSpot.x, vSpot.z) * R, vSpot.y); float m = 0.0; ${PRINTS[pattern - 1]}
           diffuseColor.rgb = mix(diffuseColor.rgb, uSecond, clamp(m, 0.0, 1.0)); }
         #include <color_fragment>`)
   }

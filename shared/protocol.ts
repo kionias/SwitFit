@@ -8,7 +8,9 @@ const STYLES = 3
 export const GOGGLE_STYLES = 7
 export const SUIT_STYLES = 8
 /** Plain, then what `printed` in src/scene/texture.ts can draw. */
-export const PATTERNS = 6
+export const PATTERNS = 7
+/** How many kinds of each thing there are to wear. */
+export const OUTFIT_STYLES: Record<HallArea, { top: number; bottom: number; feet: number }> = { gym: { top: 7, bottom: 6, feet: 7 }, yoga: { top: 7, bottom: 6, feet: 3 } }
 /** Machines in the gym, and poses in the yoga room. */
 export const COUNT = 30
 const AREAS: readonly Area[] = ['plaza', 'locker', 'shower', 'pool', 'gym-locker', 'gym', 'yoga-locker', 'yoga']
@@ -19,11 +21,11 @@ export const SAYINGS: readonly string[] = [
 type Item = { style: number; color: string }
 /** `color` is the frame. Without the rest, as in profiles from before, the strap matches it and the lens is the usual one of that style. */
 export type Goggles = Item & { strap?: string; lens?: string; mirror?: true }
-/** `accent` colours the pattern, and the lower half of a suit in two pieces. */
+/** `accent` colours the pattern, the lower half of a suit in two pieces, the tights under shorts, and the soles of shoes. */
 export type Suit = Item & { accent?: string; pattern?: number }
 export type Look = { gender: 'm' | 'f'; suit: Suit; cap: Item; goggles: Goggles; fins: { color: string; tip: string } }
 /** Clothes for the gym or yoga; `feet` are shoes in one and socks in the other. Not part of `Look`, or joining would exceed MAX_MESSAGE. */
-export type Outfit = { top: Item; bottom: Item; feet: Item; band: Item }
+export type Outfit = { top: Suit; bottom: Suit; feet: Suit; band: Item }
 /** `band.style` of somebody without a headband. */
 export const NO_BAND = STYLES
 /** For outfits from before trousers could be chosen. */
@@ -74,8 +76,8 @@ const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f
 const parseItem = (v: any, styles = STYLES): Item | null =>
   isIndex(v?.style, styles) && isColor(v.color) ? { style: v.style, color: v.color } : null
 
-function parseSuit(v: any): Suit | null {
-  const item = parseItem(v, SUIT_STYLES)
+function parseSuit(v: any, styles: number): Suit | null {
+  const item = parseItem(v, styles)
   if (!item || (v.accent !== undefined && !isColor(v.accent)) || (v.pattern !== undefined && !isIndex(v.pattern, PATTERNS))) return null
   return { ...item, ...(v.accent && { accent: v.accent }), ...(v.pattern && { pattern: v.pattern }) }
 }
@@ -86,13 +88,14 @@ function parseGoggles(v: any): Goggles | null {
 }
 
 export function parseLook(v: any): Look | null {
-  const [suit, cap, goggles] = [parseSuit(v?.suit), parseItem(v?.cap), parseGoggles(v?.goggles)]
+  const [suit, cap, goggles] = [parseSuit(v?.suit, SUIT_STYLES), parseItem(v?.cap), parseGoggles(v?.goggles)]
   if ((v?.gender !== 'm' && v?.gender !== 'f') || !suit || !cap || !goggles || !isColor(v.fins?.color) || !isColor(v.fins.tip)) return null
   return { gender: v.gender, suit, cap, goggles, fins: { color: v.fins.color, tip: v.fins.tip } }
 }
 
-export function parseOutfit(v: any): Outfit | null {
-  const [top, bottom, feet, band] = [parseItem(v?.top), v?.bottom === undefined ? PLAIN_BOTTOM : parseItem(v.bottom), parseItem(v?.feet), parseItem(v?.band, NO_BAND + 1)]
+export function parseOutfit(v: any, area: HallArea): Outfit | null {
+  const styles = OUTFIT_STYLES[area]
+  const [top, bottom, feet, band] = [parseSuit(v?.top, styles.top), v?.bottom === undefined ? PLAIN_BOTTOM : parseSuit(v.bottom, styles.bottom), parseSuit(v?.feet, styles.feet), parseItem(v?.band, NO_BAND + 1)]
   return top && bottom && feet && band && { top, bottom, feet, band }
 }
 
@@ -119,8 +122,9 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return look && { t: 'look', look }
     }
     case 'wear': {
-      const outfit = parseOutfit(m.outfit)
-      return outfit && (m.area === 'gym' || m.area === 'yoga') ? { t: 'wear', area: m.area, outfit } : null
+      if (m.area !== 'gym' && m.area !== 'yoga') return null
+      const outfit = parseOutfit(m.outfit, m.area)
+      return outfit && { t: 'wear', area: m.area, outfit }
     }
     case 'use':
       return isIndex(m.n, COUNT) ? { t: 'use', n: m.n } : null

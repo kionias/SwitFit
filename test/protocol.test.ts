@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'vitest'
-import { COUNT, GOGGLE_STYLES, MAX_MESSAGE, MAX_SAY, PATTERNS, SUIT_STYLES, NO_BAND, PLAIN_BOTTOM, SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, parseOutfit, roomFromPath } from '../shared/protocol'
-import { GOGGLES, SWIMSUITS } from '../src/colors'
+import { COUNT, GOGGLE_STYLES, MAX_MESSAGE, MAX_SAY, PATTERNS, SUIT_STYLES, NO_BAND, OUTFIT_STYLES, PLAIN_BOTTOM, SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, parseOutfit, roomFromPath } from '../shared/protocol'
+import { GOGGLES, SWIMSUITS, WARDROBE } from '../src/colors'
 
 const clientId = '3f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3d'
 const item = (style: number, color = '#12abef') => ({ style, color })
 const look = { gender: 'f', suit: item(2), cap: item(0), goggles: item(1), fins: { color: '#c62f9b', tip: '#ffffff' } }
 const custom = { ...look, suit: { ...item(SUIT_STYLES - 1), accent: '#43505c', pattern: PATTERNS - 1 }, goggles: { ...item(1), strap: '#ffffff', lens: '#ffc93c', mirror: true } }
 const join = { t: 'join', name: '민지', look, clientId }
+const fancy = (area: 'gym' | 'yoga') => {
+  const last = (key: 'top' | 'bottom' | 'feet') => ({ ...item(OUTFIT_STYLES[area][key] - 1), accent: '#ffffff', pattern: PATTERNS - 1 })
+  return { top: last('top'), bottom: last('bottom'), feet: last('feet'), band: item(2) }
+}
 const outfit = { top: item(0), bottom: item(1), feet: item(1), band: item(2) }
 const parse = (v: unknown) => parseClientMsg(JSON.stringify(v))
 
@@ -35,7 +39,7 @@ describe('parseClientMsg', () => {
     { t: 'throw', to: { x: 1, z: 2 } },
     { t: 'go', area: 'locker' },
     { t: 'go', area: 'gym-locker' }, { t: 'go', area: 'gym' }, { t: 'go', area: 'yoga-locker' }, { t: 'go', area: 'yoga' },
-    { t: 'wear', area: 'gym', outfit }, { t: 'wear', area: 'yoga', outfit },
+    { t: 'wear', area: 'gym', outfit }, { t: 'wear', area: 'yoga', outfit }, { t: 'wear', area: 'gym', outfit: fancy('gym') }, { t: 'wear', area: 'yoga', outfit: fancy('yoga') },
     { t: 'use', n: 0 }, { t: 'use', n: COUNT - 1 },
     { t: 'look', look }, { t: 'look', look: custom }, { t: 'look', look: { ...look, goggles: item(GOGGLE_STYLES - 1) } },
     { t: 'with', id: clientId },
@@ -50,7 +54,7 @@ describe('parseClientMsg', () => {
     { t: 'look', look: { ...look, gender: 'x' } }, { t: 'look', look: { ...look, cap: item(3) } },
     { t: 'look', look: { ...look, suit: item(0, 'red') } }, { t: 'look', look: { ...look, suit: item(0, '#fff;x') } },
     { t: 'look', look: { ...look, goggles: undefined } }, { t: 'look', look: { ...look, goggles: item(GOGGLE_STYLES) } }, { t: 'look', look: { ...look, suit: item(SUIT_STYLES) } }, { t: 'look', look: { ...look, suit: { ...item(0), pattern: PATTERNS } } }, { t: 'look', look: { ...look, suit: { ...item(0), accent: 'blue' } } }, { t: 'look', look: { ...look, goggles: { ...item(0), lens: 'red' } } }, { t: 'look', look: { ...look, goggles: { ...item(0), mirror: 1 } } }, { t: 'look', look: { ...look, fins: undefined } }, { t: 'look', look: { ...look, fins: { color: '#c62f9b', tip: 'white' } } }, { t: 'go', area: 'roof' }, { t: 'go' }, { t: 'go', area: 'toString' },
-    { t: 'wear', area: 'pool', outfit }, { t: 'wear', area: 'gym' }, { t: 'wear', area: 'gym', outfit: { ...outfit, feet: item(3) } }, { t: 'wear', area: 'gym', outfit: { ...outfit, band: item(NO_BAND + 1) } }, { t: 'wear', area: 'gym', outfit: { ...outfit, bottom: item(3) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, band: item(0, 'red') } },
+    { t: 'wear', area: 'pool', outfit }, { t: 'wear', area: 'gym' }, { t: 'wear', area: 'gym', outfit: { ...outfit, feet: item(OUTFIT_STYLES.gym.feet) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, feet: item(OUTFIT_STYLES.yoga.feet) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, top: item(OUTFIT_STYLES.yoga.top) } }, { t: 'wear', area: 'gym', outfit: { ...outfit, top: { ...item(0), accent: 'red' } } }, { t: 'wear', area: 'gym', outfit: { ...outfit, band: item(NO_BAND + 1) } }, { t: 'wear', area: 'gym', outfit: { ...outfit, bottom: item(OUTFIT_STYLES.gym.bottom) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, band: item(0, 'red') } },
     { t: 'use' }, { t: 'use', n: -1 }, { t: 'use', n: COUNT }, { t: 'use', n: 1.5 }, { t: 'use', n: '1' },
     { t: 'swim', lane: 0, stroke: 'fly', dive: 1 }, { t: 'gear', on: true }, { t: 'gear', gear: 'board', on: 'yes' }, { t: 'gear', gear: 'jetpack', on: true }, { t: 'throw' }, { t: 'throw', to: { x: 'a', z: 2 } },
     { t: 'move', to: { x: null, z: 0 } }, { t: 'move', to: { x: '1', z: 0 } }, { t: 'move' },
@@ -71,7 +75,7 @@ describe('parseClientMsg', () => {
 
   test('the longest message of every kind fits in the limit', () => {
     const name = '🏊'.repeat(10)
-    for (const m of [{ ...join, name, look: custom }, { t: 'look', look: custom }, { t: 'wear', area: 'yoga', outfit }]) {
+    for (const m of [{ ...join, name, look: custom }, { t: 'look', look: custom }, { t: 'wear', area: 'gym', outfit: fancy('gym') }]) {
       expect(JSON.stringify(m).length).toBeLessThan(MAX_MESSAGE)
     }
   })
@@ -82,6 +86,9 @@ describe('parseClientMsg', () => {
 
   test('every ready-made swimsuit and pair of goggles can be worn', () => {
     for (const gender of ['m', 'f'] as const) for (const { name, ...suit } of SWIMSUITS[gender]) expect(parseLook({ ...look, gender, suit }), name).toMatchObject({ suit })
+    for (const area of ['gym', 'yoga'] as const) for (const [key, all] of Object.entries(WARDROBE[area])) for (const { name, ...one } of all) {
+      expect(parseOutfit({ ...outfit, [key]: one }, area), name).toMatchObject({ [key]: one })
+    }
     for (const { name, ...goggles } of GOGGLES) expect(parseLook({ ...look, goggles }), name).toMatchObject({ goggles })
   })
 
@@ -119,5 +126,5 @@ test('the headband can be left off', () => {
 
 test('an outfit saved before trousers could be chosen keeps everything else', () => {
   const { bottom: _, ...old } = outfit
-  expect(parseOutfit(old)).toEqual({ ...old, bottom: PLAIN_BOTTOM })
+  expect(parseOutfit(old, 'gym')).toEqual({ ...old, bottom: PLAIN_BOTTOM })
 })
