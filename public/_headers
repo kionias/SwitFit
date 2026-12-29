@@ -1,0 +1,6 @@
+/*
+  Referrer-Policy: same-origin
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+/r/*
+  X-Robots-Tag: noindex
