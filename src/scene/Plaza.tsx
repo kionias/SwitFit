@@ -1,0 +1,228 @@
+import { type ThreeEvent, useFrame } from '@react-three/fiber'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { ConeGeometry, CylinderGeometry, type InstancedMesh, LatheGeometry, type Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector2 } from 'three'
+import { FOUNTAIN_R, PLAZA_R, POOL_DOOR, type Point } from '../../shared/motion'
+import { DECK_Y, Landscape, Occluder, Sign, TAP_PX, Bench, box, calm, canvasTexture, painted, plant, plaster } from './kit'
+import { model, part } from './shapes'
+
+const EDGE = PLAZA_R + 1.2
+/** Add a gym or yoga studio by giving it an `onClick` that walks to its door, like the pool. */
+const SOON = [
+  { text: '헬스장', angle: 1.32, wall: '#ffe3d3', roof: '#ff9d7c', color: '#b5472f' },
+  { text: '요가원', angle: -1.32, wall: '#e9e4fb', roof: '#a493e0', color: '#5c489e' },
+]
+const DOORS = [0, ...SOON.map((b) => b.angle)]
+
+const paving = () => canvasTexture(1024, 1024, (g) => {
+  const mid = 512
+  const m = mid / EDGE
+  g.fillStyle = '#e6cfb1'
+  g.fillRect(0, 0, 1024, 1024)
+  const tones = ['#f6e3ca', '#f1dabd', '#fbebd6', '#eed4b4']
+  for (let ring = 0; ring < 13; ring++) {
+    const r = (FOUNTAIN_R + ring) * m
+    const stones = Math.round((2 * Math.PI * r) / (1.25 * m))
+    for (let i = 0; i < stones; i++) {
+      const a = ((i + (ring % 2) / 2) / stones) * Math.PI * 2
+      const half = Math.PI / stones - 1.8 / r
+      g.fillStyle = tones[(i * 7 + ring * 3) % 4]
+      g.beginPath()
+      g.arc(mid, mid, r + m - 1.8, a - half, a + half)
+      g.arc(mid, mid, r + 1.8, a + half, a - half, true)
+      g.fill()
+    }
+  }
+  // Paths to the doors; canvas down is +z.
+  for (const angle of DOORS) {
+    g.save()
+    g.translate(mid, mid)
+    g.rotate(-angle)
+    for (let d = FOUNTAIN_R; d < EDGE; d += 0.9) {
+      g.fillStyle = angle === 0 ? (Math.round(d / 0.9) % 2 ? '#ff9a80' : '#fff3e2') : Math.round(d / 0.9) % 2 ? '#fffaf0' : '#d9eef2'
+      g.beginPath()
+      g.roundRect(-1.3 * m, d * m + 2, 2.6 * m, 0.9 * m - 4, 8)
+      g.fill()
+    }
+    g.restore()
+  }
+})
+
+const bowl = (points: [number, number][]) => new LatheGeometry(points.map(([x, y]) => new Vector2(x, y)), 48)
+const fountain = () => model(
+  part(bowl([[3.25, 0], [3.3, 0.42], [3.36, 0.5], [3.3, 0.58], [3.05, 0.58], [2.98, 0.5], [2.95, 0.08], [0, 0.08]]), '#fff6e9'),
+  part(new TorusGeometry(3.28, 0.06, 10, 64), '#7cc9c8', { at: [0, 0.24, 0], turn: [Math.PI / 2, 0, 0] }),
+  part(bowl([[0.62, 0.05], [0.5, 0.3], [0.26, 0.6], [0.24, 1.2], [0.42, 1.45]]), '#fffaf2'),
+  part(bowl([[0.3, 1.4], [0.9, 1.5], [1.5, 1.78], [1.56, 1.86], [1.46, 1.88], [0.9, 1.64], [0, 1.6]]), '#fff6e9'),
+  part(bowl([[0.2, 1.6], [0.15, 2.3], [0.3, 2.45]]), '#fffaf2'),
+  part(bowl([[0.2, 2.4], [0.5, 2.5], [0.74, 2.68], [0.77, 2.74], [0.7, 2.75], [0.4, 2.6], [0, 2.58]]), '#fff6e9'),
+  part(new SphereGeometry(0.16, 20, 14), '#7cc9c8', { at: [0, 2.8, 0] }),
+)
+const DROPS = 330
+const dummy = new Object3D()
+const waterMat = new MeshStandardMaterial({ color: '#2a9fc4', roughness: 0.45, envMapIntensity: 0.25, transparent: true, opacity: 0.86 })
+const dropMat = new MeshStandardMaterial({ color: '#bfeaf7', roughness: 0.1, transparent: true, opacity: 0.8 })
+
+function Fountain() {
+  const shape = useMemo(fountain, [])
+  const drops = useRef<InstancedMesh>(null)
+  const seconds = useRef(0)
+  useLayoutEffect(() => { drops.current!.frustumCulled = false }, [])
+  useFrame((_, dt) => {
+    seconds.current += Math.min(dt, 0.1) * (calm ? 0.35 : 1)
+    const mesh = drops.current!
+    for (let i = 0; i < DROPS; i++) {
+      const life = (seconds.current * 0.85 + i * 0.7548777) % 1
+      const a = i * 2.39996
+      const kind = i % 3
+      // Up from the top, over the middle bowl's edge, and jets from the rim towards the middle.
+      const [r, y] = kind === 0 ? [life * 1.15, 2.9 + 2.9 * life - 4.0 * life * life]
+        : kind === 1 ? [1.5 + life * 0.55, 1.86 + 0.25 * life - 1.6 * life * life]
+          : [2.75 - life * 1.15, 0.55 + 3.6 * life - 3.65 * life * life]
+      const spoke = kind === 2 ? Math.round(a / (Math.PI / 6)) * (Math.PI / 6) : a
+      dummy.position.set(Math.sin(spoke) * r, y, Math.cos(spoke) * r)
+      dummy.scale.set(1, 1.7, 1).multiplyScalar(0.7 + ((i * 5) % 7) * 0.1)
+      dummy.updateMatrix()
+      mesh.setMatrixAt(i, dummy.matrix)
+    }
+    mesh.instanceMatrix.needsUpdate = true
+  })
+  return (
+    <group position-y={DECK_Y}>
+      <mesh geometry={shape} material={plaster} castShadow receiveShadow />
+      {[[2.98, 0.46], [1.42, 1.8], [0.66, 2.7]].map(([r, y]) => (
+        <mesh key={r} rotation-x={-Math.PI / 2} position-y={y} material={waterMat}><circleGeometry args={[r, 48]} /></mesh>
+      ))}
+      <instancedMesh ref={drops} args={[undefined, dropMat, DROPS]}><sphereGeometry args={[0.04, 7, 6]} /></instancedMesh>
+    </group>
+  )
+}
+
+const glass = new MeshStandardMaterial({ color: '#8fd3e8', roughness: 0.05, metalness: 0.35, emissive: '#2f8fb0', emissiveIntensity: 0.25 })
+
+/** Built facing +z with its front wall at z 0. */
+function poolHouse() {
+  const vault = new CylinderGeometry(6.4, 6.4, 7.8, 48, 1, false, Math.PI / 2, Math.PI)
+  return model(
+    part(box(13.4, 3.6, 7.4, 0.12), '#fff4e4', { at: [0, 1.8, -3.7] }),
+    part(vault, '#4fb7d6', { at: [0, 3.5, -3.7], turn: [Math.PI / 2, 0, 0], size: [1.08, 1, 0.42] }),
+    part(new TorusGeometry(6.4, 0.2, 10, 48, Math.PI), '#ffffff', { at: [0, 3.5, 0.2], size: [1.08, 0.42, 1] }),
+    part(box(14.2, 0.32, 8, 0.12), '#ffffff', { at: [0, 3.55, -3.7] }),
+    part(box(13.6, 0.5, 7.6, 0.08), '#7cc9c8', { at: [0, 0.25, -3.7] }),
+    ...[-6.1, -2.1, 2.1, 6.1].map((x) => part(new CylinderGeometry(0.2, 0.24, 3.4, 20), '#ffffff', { at: [x, 1.7, 0.35] })),
+    // Door frame, canopy, and step.
+    ...[-1.62, 1.62].map((x) => part(box(0.34, 2.8, 0.5, 0.08), '#ff6a4d', { at: [x, 1.4, 0.16] })),
+    part(box(3.58, 0.34, 0.5, 0.08), '#ff6a4d', { at: [0, 2.83, 0.16] }),
+    // Doors standing open, and a little hall behind them.
+    ...[-1, 1].flatMap((s) => [
+      part(box(0.09, 2.5, 1.1, 0.03), '#ffffff', { at: [s * 1.42, 1.28, 0.75], turn: [0, s * 0.3, 0] }),
+      part(box(0.05, 0.5, 0.06, 0.02), '#c98a2b', { at: [s * 1.48, 1.25, 1.18] }),
+    ]),
+    ...Array.from({ length: 9 }, (_, i) => part(box(0.46, 0.1, 1.5, 0.04), i % 2 ? '#ffffff' : '#ff7d6b', { at: [-1.84 + i * 0.46, 3.22, 0.85], turn: [0.28, 0, 0] })),
+    part(box(3.6, 0.12, 1.2, 0.05), '#fffaf2', { at: [0, 0.06, 0.6] }),
+  )
+}
+/** What shows through the open door: a bright hall with the pool at its end. */
+const entrance = () => canvasTexture(512, 470, (g) => {
+  const quad = (color: string, ...p: number[]) => {
+    g.fillStyle = color
+    g.beginPath()
+    for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1])
+    g.fill()
+  }
+  quad('#ffe7ae', 0, 0, 512, 0, 512, 470, 0, 470)
+  quad('#fff6da', 0, 0, 512, 0, 370, 110, 142, 110)
+  quad('#ffd98c', 0, 0, 142, 110, 142, 300, 0, 470)
+  quad('#ffd98c', 512, 0, 370, 110, 370, 300, 512, 470)
+  quad('#f2bd78', 0, 470, 142, 300, 370, 300, 512, 470)
+  quad('#8fe0ef', 142, 110, 370, 110, 370, 300, 142, 300)
+  quad('#35b4d4', 142, 220, 370, 220, 370, 300, 142, 300)
+  for (const y of [240, 262, 284]) quad('#d9f6fb', 160, y, 350, y, 350, y + 5, 160, y + 5)
+  quad('#ff7d6b', 226, 300, 286, 300, 330, 470, 182, 470)
+})
+function smallHouse(wall: string, roof: string) {
+  return model(
+    part(box(8.4, 3.4, 5.4, 0.14), wall, { at: [0, 1.7, -2.7] }),
+    part(box(9, 0.45, 6, 0.18), roof, { at: [0, 3.5, -2.7] }),
+    part(box(6.4, 0.9, 4, 0.18), roof, { at: [0, 4.0, -2.9] }),
+    part(box(8.6, 0.4, 5.6, 0.08), roof, { at: [0, 0.2, -2.7] }),
+    part(box(1.9, 2.3, 0.16, 0.05), '#ffffff', { at: [0, 1.15, 0.02] }),
+    part(box(2.4, 0.14, 0.9, 0.05), roof, { at: [0, 2.5, 0.4] }),
+  )
+}
+const lamp = model(
+  part(new CylinderGeometry(0.16, 0.2, 0.18, 16), '#3f6b78', { at: [0, 0.09, 0] }),
+  part(new CylinderGeometry(0.05, 0.07, 2.6, 12), '#3f6b78', { at: [0, 1.4, 0] }),
+  part(new SphereGeometry(0.26, 20, 16), '#fff1c4', { at: [0, 2.85, 0] }),
+  part(new ConeGeometry(0.34, 0.2, 20), '#3f6b78', { at: [0, 3.13, 0] }),
+)
+
+const ring = (r: number, angles: number[]) => angles.map((a) => ({ x: Math.sin(a) * r, z: Math.cos(a) * r, a }))
+const BENCHES = ring(8.8, [0.66, -0.66, 2.0, -2.0])
+const LAMPS = ring(12.6, [0.42, -0.42, 0.95, -0.95, 1.75, -1.75, 2.6, -2.6])
+const PLANTS = ring(13.6, [0.6, -0.6, 2.2, -2.2])
+const TREES: [number, number, number][] = [
+  ...ring(19, [2, 2.35, 2.75, 3.15, -2.75, -2.35, -2]).map(({ x, z }, i): [number, number, number] => [x, z, 1.2 + (i % 3) * 0.3]),
+  [11.5, 17, 1.5], [-11.5, 17, 1.6], [14, 22, 1.3], [-14.5, 22, 1.4], [6, 30, 1.7], [-6, 30.5, 1.6], [26, 14, 1.6], [-26, 14, 1.4],
+]
+
+/** Bobbing marker that says "come in here". */
+function Beacon() {
+  const arrow = useRef<Mesh>(null)
+  const halo = useRef<Mesh>(null)
+  useFrame(({ clock }) => {
+    const t = calm ? 0 : clock.elapsedTime
+    arrow.current!.position.y = 1.75 + Math.sin(t * 3) * 0.18
+    halo.current!.scale.setScalar(1 + Math.sin(t * 3) * 0.08)
+  })
+  return (
+    <group position={[POOL_DOOR.x, DECK_Y, POOL_DOOR.z - 0.2]}>
+      <mesh ref={arrow} rotation-x={Math.PI} castShadow><coneGeometry args={[0.36, 0.7, 28]} /><meshStandardMaterial color="#ff6a4d" emissive="#ff4a2a" emissiveIntensity={0.4} roughness={0.4} /></mesh>
+      <mesh ref={halo} rotation-x={-Math.PI / 2} position-y={0.02}><ringGeometry args={[0.95, 1.25, 48]} /><meshBasicMaterial color="#ff6a4d" transparent opacity={0.75} /></mesh>
+    </group>
+  )
+}
+
+type Props = { onFloor?: (p: Point) => void; onSoon?: (name: string) => void }
+
+export function Plaza({ onFloor, onSoon }: Props) {
+  const map = useMemo(paving, [])
+  const house = useMemo(poolHouse, [])
+  const hall = useMemo(entrance, [])
+  const small = useMemo(() => SOON.map((b) => smallHouse(b.wall, b.roof)), [])
+  const tap = (act: (e: ThreeEvent<MouseEvent>) => void) => (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation()
+    if (e.delta <= TAP_PX) act(e)
+  }
+  return (
+    <>
+      <Landscape level={DECK_Y - 0.06} trees={TREES} />
+      <group onClick={tap((e) => onFloor?.({ x: e.point.x, z: e.point.z }))}>
+        <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y} receiveShadow><circleGeometry args={[EDGE, 72]} /><meshStandardMaterial map={map} roughness={0.75} /></mesh>
+        <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y} receiveShadow><torusGeometry args={[EDGE, 0.14, 10, 90]} /><meshStandardMaterial color="#fffaf2" roughness={0.6} /></mesh>
+      </group>
+      <Fountain />
+      <Beacon />
+      <Occluder>
+        <group position={[0, DECK_Y - 0.02, 14.9]} rotation-y={Math.PI} onClick={tap(() => onFloor?.(POOL_DOOR))}>
+          <mesh geometry={house} material={plaster} castShadow receiveShadow />
+          <mesh position={[0, 1.35, 0.03]}><planeGeometry args={[2.95, 2.7]} /><meshBasicMaterial map={hall} toneMapped={false} /></mesh>
+          <group position={[0, 2.86, 1.62]}><Sign text="입구" width={1.7} color="#c8432f" /></group>
+          {[-4.1, 4.1].map((x) => <mesh key={x} position={[x, 1.9, 0.03]} material={glass}><planeGeometry args={[3, 2]} /></mesh>)}
+          <group position={[0, 4.75, 0.45]}><Sign text="수영장" width={4.6} /></group>
+        </group>
+      </Occluder>
+      {SOON.map((b, i) => (
+        <Occluder key={b.text}>
+          <group position={[Math.sin(b.angle) * 16.4, DECK_Y - 0.02, Math.cos(b.angle) * 16.4]} rotation-y={b.angle + Math.PI} onClick={tap(() => onSoon?.(b.text))}>
+            <mesh geometry={small[i]} material={plaster} castShadow receiveShadow />
+            {[-2.8, 2.8].map((x) => <mesh key={x} position={[x, 1.7, 0.03]} material={glass}><planeGeometry args={[1.9, 1.5]} /></mesh>)}
+            <group position={[0, 3.95, 0.5]}><Sign text={b.text} note="준비 중" width={3.4} color={b.color} /></group>
+          </group>
+        </Occluder>
+      ))}
+      {BENCHES.map(({ x, z, a }) => <Bench key={a} position={[x, DECK_Y, z]} turn={a + Math.PI / 2} />)}
+      {LAMPS.map(({ x, z, a }) => <mesh key={a} geometry={lamp} material={painted} position={[x, DECK_Y, z]} castShadow />)}
+      {PLANTS.map(({ x, z, a }) => <mesh key={a} geometry={plant} material={painted} position={[x, DECK_Y, z]} scale={1.2} castShadow receiveShadow />)}
+    </>
+  )
+}

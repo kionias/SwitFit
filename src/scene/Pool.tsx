@@ -1,31 +1,26 @@
 import { type ThreeEvent, useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import {
-  type BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, ExtrudeGeometry, IcosahedronGeometry,
-  type InstancedMesh, MeshStandardMaterial, Object3D, Path, RepeatWrapping, SRGBColorSpace, Shape, SphereGeometry, TorusGeometry,
+  type BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry,
+  type InstancedMesh, MeshStandardMaterial, Object3D, Path, RepeatWrapping, SRGBColorSpace, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
 } from 'three'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { DECK, LANES, POOL, type Point } from '../../shared/motion'
+import { BLOCK_Z, DECK, LANES, POOL, type Point } from '../../shared/motion'
+import { DECK_Y, Landscape, Occluder, TAP_PX, Bench, box, calm, chrome, painted, plant } from './kit'
 import { model, part } from './shapes'
+import { GUARD_AT } from './Staff'
+import { textured } from './texture'
 import { floorMaterial, surfaceMaterial } from './water'
 
-export const DECK_Y = 0.2
 export const DEPTH = 1.5
-const TAP_PX = 6
 const WALL_X = -DECK.halfWidth - 0.6
 const WALL_Z = DECK.maxZ + 0.6
+const FRONT_Z = DECK.minZ - 0.6
 const WALL_H = 6.5
 const WALL_D = 0.55
 const LANE_W = (POOL.halfWidth * 2) / LANES
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-
-const box = (w: number, h: number, d: number, r = 0.05) => new RoundedBoxGeometry(w, h, d, 3, r)
-const painted = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55 })
 const plaster = new MeshStandardMaterial({ color: '#fff1e2', emissive: '#4a3a2c', roughness: 0.9 })
-const trim = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })
+const corner = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })
 const coping = new MeshStandardMaterial({ color: '#fffaf2', roughness: 0.35 })
-const chrome = new MeshStandardMaterial({ color: '#dfe9ee', roughness: 0.16, metalness: 1 })
-const grass = new MeshStandardMaterial({ color: '#a3c98f', roughness: 1 })
 
 /** A wall panel with evenly spaced arched windows, plus the frames that sit in them. */
 function arcade(length: number, windows: number) {
@@ -92,57 +87,69 @@ const DECKS: [number, number, number, number][] = (() => {
   ]
 })()
 
-function Buoys() {
+/** Competition colours from the edges in: green, blue, then yellow for the middle lanes; red for the last 5 m and white at 15 m. */
+const ROPES = ['green', 'blue', 'yellow', 'yellow', 'yellow', 'blue', 'green'] as const
+const ROPE_COLORS = { green: '#17a65b', blue: '#1f62cf', yellow: '#ffc61f' }
+
+function Ropes() {
   const ref = useRef<InstancedMesh>(null)
-  const perRope = Math.floor(POOL.length / 0.28)
-  const ropes = LANES - 1
-  const shape = useMemo(() => new CapsuleGeometry(0.085, 0.07, 6, 14), [])
+  const count = Math.floor(POOL.length / 0.2)
+  const shape = useMemo(() => new CapsuleGeometry(0.085, 0.03, 6, 14), [])
   useLayoutEffect(() => {
     const mesh = ref.current!
     const o = new Object3D()
-    const colors = [new Color('#ffc93c'), new Color('#ffffff'), new Color('#2f6fc4')]
-    for (let r = 0; r < ropes; r++) {
-      for (let i = 0; i < perRope; i++) {
-        o.position.set(-POOL.halfWidth + (r + 1) * LANE_W, 0.03, 0.14 + i * 0.28)
-        o.rotation.set(Math.PI / 2, 0, 0)
+    o.rotation.x = Math.PI / 2
+    ROPES.forEach((name, r) => {
+      const main = new Color(ROPE_COLORS[name])
+      // The outer ropes float just off the walls.
+      const x = Math.min(7.37, Math.max(-7.37, -POOL.halfWidth + r * LANE_W))
+      for (let i = 0; i < count; i++) {
+        const z = 0.1 + i * 0.2
+        const end = Math.min(z, POOL.length - z)
+        o.position.set(x, 0.03, z)
         o.updateMatrix()
-        const n = r * perRope + i
-        mesh.setMatrixAt(n, o.matrix)
-        mesh.setColorAt(n, i < 14 || i >= perRope - 14 ? colors[2] : colors[Math.floor(i / 5) % 2])
+        mesh.setMatrixAt(r * count + i, o.matrix)
+        mesh.setColorAt(r * count + i, end < 5 ? RED : Math.abs(end - 10) < 0.35 ? WHITE : main)
       }
-    }
+    })
     mesh.instanceMatrix.needsUpdate = true
     mesh.instanceColor!.needsUpdate = true
-  }, [perRope, ropes])
+  }, [count])
   return (
-    <instancedMesh ref={ref} args={[shape, undefined, perRope * ropes]} frustumCulled={false}>
+    <instancedMesh ref={ref} args={[shape, undefined, count * ROPES.length]} frustumCulled={false}>
       <meshStandardMaterial roughness={0.28} />
     </instancedMesh>
   )
 }
+const RED = new Color('#e5322c')
+const WHITE = new Color('#ffffff')
+
+/** Backstroke turn flags: 5 m from each wall, 1.8 m above the water. */
+const FLAG_X = 8.25
+const flagCloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: DoubleSide })
+const pennant = new ShapeGeometry(new Shape().moveTo(-0.17, 0).lineTo(0.17, 0).lineTo(0, -0.4).closePath() as Shape)
+const sag = (x: number) => 2.12 - 0.12 * (1 - (x / FLAG_X) ** 2)
+const flags = model(...Array.from({ length: 35 }, (_, i) => {
+  const x = -7.65 + i * 0.45
+  return part(pennant, ['#e5322c', '#ffc61f', '#1f62cf', '#ffffff'][i % 4], { at: [x, sag(x), 0] })
+}))
+const flagPoles = model(
+  ...[-1, 1].flatMap((s) => [
+    part(new CylinderGeometry(0.04, 0.04, 2, 12), '#ffffff', { at: [s * FLAG_X, 1.15, 0] }),
+    part(new CylinderGeometry(0.16, 0.2, 0.08, 18), '#1f62cf', { at: [s * FLAG_X, DECK_Y + 0.04, 0] }),
+  ]),
+  ...Array.from({ length: 16 }, (_, i) => {
+    const x = -FLAG_X + ((i + 0.5) * FLAG_X) / 8
+    const step = FLAG_X / 16
+    return part(new CylinderGeometry(0.012, 0.012, FLAG_X / 8 + 0.01, 5), '#ffffff', { at: [x, sag(x), 0], turn: [0, 0, Math.PI / 2 + Math.atan((sag(x + step) - sag(x - step)) / (2 * step))] })
+  }),
+)
 
 function props() {
   const block = model(
     part(box(0.95, 0.5, 0.75, 0.08), '#2f6fc4', { at: [0, 0.25, 0] }),
     part(box(1.02, 0.1, 0.86, 0.045), '#ffffff', { at: [0, 0.55, 0], turn: [0.1, 0, 0] }),
     part(new CylinderGeometry(0.035, 0.035, 0.6, 10), '#dfe9ee', { at: [0, 0.38, 0.36], turn: [0, 0, Math.PI / 2] }),
-  )
-  const bench = model(
-    ...[-0.24, 0, 0.24].map((x) => part(box(0.2, 0.08, 2.4, 0.035), '#d99a63', { at: [x, 0.44, 0] })),
-    ...[-0.9, 0.9].map((z) => part(box(0.66, 0.4, 0.12, 0.04), '#ffffff', { at: [0, 0.2, z] })),
-  )
-  const plant = model(
-    part(new CylinderGeometry(0.36, 0.26, 0.6, 24), '#ef7f5f', { at: [0, 0.3, 0] }),
-    part(new TorusGeometry(0.36, 0.05, 10, 24), '#f6957a', { at: [0, 0.6, 0], turn: [Math.PI / 2, 0, 0] }),
-    part(new CylinderGeometry(0.32, 0.32, 0.04, 20), '#7a5a48', { at: [0, 0.59, 0] }),
-    ...Array.from({ length: 9 }, (_, i) => {
-      const a = i * 2.4
-      const lean = 0.25 + (i / 9) * 0.55
-      return part(new SphereGeometry(1, 12, 10), ['#4fa56d', '#6cc084', '#83cf96'][i % 3], {
-        at: [Math.sin(a) * lean * 0.75, 1.45 - lean * 0.55, Math.cos(a) * lean * 0.75],
-        turn: [Math.cos(a) * lean, 0, -Math.sin(a) * lean], size: [0.15, 0.55, 0.06 + (i % 2) * 0.05],
-      })
-    }),
   )
   const chair = model(
     ...[[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]].map(([x, z]) =>
@@ -151,17 +158,13 @@ function props() {
     part(box(0.95, 0.12, 0.95, 0.05), '#ff7d6b', { at: [0, 1.75, 0] }),
     part(box(0.12, 0.85, 0.95, 0.05), '#ff7d6b', { at: [-0.42, 2.15, 0], turn: [0, 0, 0.12] }),
     part(new TorusGeometry(0.27, 0.075, 12, 28), '#ffffff', { at: [0.5, 1.1, 0], turn: [0, Math.PI / 2, 0] }),
-    part(new CylinderGeometry(0.035, 0.035, 2.6, 8), '#ffffff', { at: [-0.5, 2.6, 0] }),
-    part(new SphereGeometry(1.15, 20, 8, 0, Math.PI * 2, 0, Math.PI * 0.4), '#ffc93c', { at: [-0.3, 3.05, 0], size: [1, 0.75, 1] }),
+    part(new CylinderGeometry(0.035, 0.035, 2.6, 8), '#ffffff', { at: [-0.62, 2.9, 0], size: [1, 1.25, 1] }),
+    part(new SphereGeometry(1.15, 20, 8, 0, Math.PI * 2, 0, Math.PI * 0.4), '#ffc93c', { at: [-0.35, 3.85, 0], size: [1, 0.75, 1] }),
   )
   const boards = model(
     part(box(0.6, 0.1, 1.7, 0.04), '#ffffff', { at: [0, 0.12, 0] }),
     ...['#ff7d6b', '#ffc93c', '#4fcfae', '#56b4f0', '#a586e0', '#ff9ec2'].map((c, i) =>
       part(box(0.5, 0.66, 0.1, 0.045), c, { at: [0, 0.48, -0.66 + i * 0.26], turn: [0.16, 0, 0] })),
-  )
-  const ball = model(
-    ...['#ff7d6b', '#ffffff', '#56b4f0', '#ffffff', '#ffc93c', '#ffffff'].map((c, i) =>
-      part(new SphereGeometry(0.34, 10, 20, (i * Math.PI) / 3, Math.PI / 3), c)),
   )
   const rail = new TorusGeometry(0.34, 0.035, 10, 24, Math.PI)
   const ladder = model(
@@ -172,26 +175,21 @@ function props() {
     ]),
     ...[-0.2, -0.55, -0.9].map((y) => part(box(0.1, 0.04, 0.56, 0.015), '#ffffff', { at: [0.34, y, 0] })),
   )
-  const tree = model(
-    part(new CylinderGeometry(0.16, 0.26, 1.8, 10), '#a87652', { at: [0, 0.9, 0] }),
-    part(new IcosahedronGeometry(1.25, 3), '#7fc07a', { at: [0, 2.6, 0] }),
-    part(new IcosahedronGeometry(0.85, 3), '#93cf88', { at: [0.85, 2.2, 0.3] }),
-    part(new IcosahedronGeometry(0.8, 3), '#6db372', { at: [-0.8, 2.15, -0.2] }),
-    part(new IcosahedronGeometry(0.75, 3), '#a6db97', { at: [0.1, 3.5, 0.2] }),
-  )
-  return { block, bench, plant, chair, boards, ball, ladder, tree }
+  return { block, chair, boards, ladder }
 }
 
-const HILLS: [number, number, number, string][] = [
-  [-46, -8, 14, '#b4dba6'], [-54, 16, 19, '#c6e4b2'], [-44, 40, 14, '#a9d4a4'],
-  [-22, 66, 17, '#c6e4b2'], [6, 72, 19, '#b4dba6'], [32, 64, 15, '#cde8ba'],
-]
 const TREES: [number, number, number][] = [
   [-17, -2, 1.3], [-19, 5, 1.7], [-16.5, 11, 1.2], [-20, 17, 1.8], [-17, 24, 1.4], [-18, 32, 1.7],
-  [-9, 37, 1.5], [-2, 35.5, 1.2], [5, 38, 1.7], [12, 36, 1.3], [17, 27, 1.4], [18, 14, 1.2], [17, 2, 1.5],
+  [-9, 37, 1.5], [-2, 35.5, 1.2], [5, 38, 1.7], [12, 36, 1.3], [19, 27, 1.4], [19, 14, 1.2], [18.5, 2, 1.5],
+  [11, -14, 1.4], [3, -16, 1.7], [-6, -13, 1.3], [-13, -11, 1.6], [21, -6, 1.5], [23, 21, 1.6],
 ]
 
-export function Pool({ onLane, onFloor }: { onLane?: (lane: number) => void; onFloor?: (p: Point) => void }) {
+/** Out of sight, but still shaping the sunlight that falls through its windows. */
+const hide = (m: MeshStandardMaterial, hidden: boolean) => { m.colorWrite = m.depthWrite = !hidden }
+
+type Props = { onLane?: (lane: number, at: Point) => void; onFloor?: (p: Point) => void; onBlock?: (lane: number) => void; onBoard?: () => void }
+
+export function Pool({ onLane, onFloor, onBlock, onBoard }: Props) {
   const side = useMemo(() => arcade(DECK.maxZ - DECK.minZ + 1.2, 7), [])
   const end = useMemo(() => arcade(DECK.halfWidth * 2 + 1.2, 5), [])
   const p = useMemo(props, [])
@@ -206,8 +204,21 @@ export function Pool({ onLane, onFloor }: { onLane?: (lane: number) => void; onF
       return new MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.6, roughness: 0.5 })
     })
   }, [])
+  const walls = useMemo(() => [0, 1, 2, 3].map(() => [textured(plaster.clone(), 'plaster', 6), painted.clone()]), [])
+  const corners = useMemo(() => [0, 1, 2, 3].map(() => corner.clone()), [])
+  useFrame(({ camera }) => {
+    const { x, z } = camera.position
+    const beyond = [x < WALL_X + 0.5, z > WALL_Z - 0.5, x > -WALL_X - 0.5, z < FRONT_Z + 0.5]
+    walls.forEach((pair, i) => pair.forEach((m) => hide(m, beyond[i])))
+    // Each corner post goes with either of the walls it joins.
+    corners.forEach((m, i) => hide(m, beyond[i] || beyond[(i + 1) % 4]))
+  })
   useFrame((_, dt) => { floorMaterial.uniforms.uTime.value += Math.min(dt, 0.1) * (calm ? 0.25 : 1) })
 
+  const tap = (act: () => void) => (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation()
+    if (e.delta <= TAP_PX) act()
+  }
   const tapFloor = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation()
     if (e.delta <= TAP_PX) onFloor?.({ x: e.point.x, z: e.point.z })
@@ -215,24 +226,12 @@ export function Pool({ onLane, onFloor }: { onLane?: (lane: number) => void; onF
   const tapWater = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation()
     const lane = Math.floor((e.point.x + POOL.halfWidth) / LANE_W)
-    if (e.delta <= TAP_PX) onLane?.(Math.min(LANES - 1, Math.max(0, lane)))
+    if (e.delta <= TAP_PX) onLane?.(Math.min(LANES - 1, Math.max(0, lane)), { x: e.point.x, z: e.point.z })
   }
 
   return (
     <>
-      <fog attach="fog" args={['#ffeeda', 48, 140]} />
-      <hemisphereLight args={['#fff4e4', '#9ed6d4', 0.5]} />
-      <directionalLight position={[8, 9, -16]} intensity={0.35} color="#fff4e6" />
-
-      <mesh rotation-x={-Math.PI / 2} position={[0, -1.6, 12]} material={grass} receiveShadow><circleGeometry args={[140, 48]} /></mesh>
-      {HILLS.map(([x, z, r, color]) => (
-        <mesh key={`${x},${z}`} position={[x, -4, z]} scale={[r, r * 0.6, r]}>
-          <sphereGeometry args={[1, 40, 24]} /><meshStandardMaterial color={color} roughness={1} />
-        </mesh>
-      ))}
-      {TREES.map(([x, z, s], i) => (
-        <mesh key={`${x},${z}`} geometry={p.tree} material={painted} position={[x, -1.6, z]} scale={s} rotation-y={i * 1.9} />
-      ))}
+      <Landscape level={-1.6} middle={12} trees={TREES} />
 
       <group onClick={tapFloor}>
         {DECKS.map(([x, z, w, l], i) => (
@@ -251,28 +250,35 @@ export function Pool({ onLane, onFloor }: { onLane?: (lane: number) => void; onF
         <mesh key={`${x},${z}`} position={[x, -DEPTH / 2 + 0.08, z]} rotation-y={turn} material={floorMaterial}><planeGeometry args={[w, DEPTH + 0.16]} /></mesh>
       ))}
       <mesh rotation-x={-Math.PI / 2} position={[0, 0, 12.5]} material={surfaceMaterial} onClick={tapWater}><planeGeometry args={[15, 25]} /></mesh>
-      <Buoys />
+      <Ropes />
+      {[5, POOL.length - 5].map((z) => (
+        <group key={z} position-z={z}>
+          <mesh geometry={flags} material={flagCloth} />
+          <mesh geometry={flagPoles} material={painted} castShadow />
+        </group>
+      ))}
 
-      <group rotation-y={-Math.PI / 2} position={[WALL_X, 0, DECK.minZ - 0.6]}>
-        <mesh geometry={side.wall} material={plaster} castShadow receiveShadow />
-        <mesh geometry={side.frames} material={painted} castShadow receiveShadow />
-      </group>
-      <group position={[WALL_X, 0, WALL_Z]}>
-        <mesh geometry={end.wall} material={plaster} castShadow receiveShadow />
-        <mesh geometry={end.frames} material={painted} castShadow receiveShadow />
-      </group>
-      <mesh position={[WALL_X - 0.1, WALL_H / 2 - 0.2, WALL_Z + 0.1]} material={trim} geometry={CORNER} castShadow />
+      {([[side, WALL_X, FRONT_Z, -Math.PI / 2], [end, WALL_X, WALL_Z, 0], [side, -WALL_X, WALL_Z, Math.PI / 2], [end, -WALL_X, FRONT_Z, Math.PI]] as const).map(([shape, x, z, turn], i) => (
+        <group key={turn} rotation-y={turn} position={[x, 0, z]}>
+          <mesh geometry={shape.wall} material={walls[i][0]} castShadow receiveShadow />
+          <mesh geometry={shape.frames} material={walls[i][1]} castShadow receiveShadow />
+        </group>
+      ))}
+      {[[-1, WALL_Z], [1, WALL_Z], [1, FRONT_Z], [-1, FRONT_Z]].map(([s, z], i) => (
+        <mesh key={i} position={[s * (0.1 - WALL_X), WALL_H / 2 - 0.2, z + Math.sign(z) * 0.1]} material={corners[i]} geometry={CORNER} castShadow />
+      ))}
 
       {Array.from({ length: LANES }, (_, i) => (
-        <mesh key={i} geometry={p.block} material={painted} position={[-POOL.halfWidth + (i + 0.5) * LANE_W, DECK_Y, -0.85]} castShadow receiveShadow />
+        <mesh key={i} geometry={p.block} material={painted} position={[-POOL.halfWidth + (i + 0.5) * LANE_W, DECK_Y, BLOCK_Z]} castShadow receiveShadow onClick={tap(() => onBlock?.(i))} />
       ))}
-      {[6, 12.5, 19].map((z) => <mesh key={z} geometry={p.bench} material={painted} position={[-11.1, DECK_Y, z]} castShadow receiveShadow />)}
+      {[6, 12.5, 19].map((z) => <Bench key={z} position={[-11.1, DECK_Y, z]} />)}
       {([[-10.7, 29.3, 1.6], [10.4, 29.1, 1.4], [-11, -4, 1.3], [-11, 25, 1.1]] as const).map(([x, z, s]) => (
-        <mesh key={`${x},${z}`} geometry={p.plant} material={painted} position={[x, DECK_Y, z]} scale={s} castShadow receiveShadow />
+        <Occluder key={`${x},${z}`}><mesh geometry={plant} material={painted} position={[x, DECK_Y, z]} scale={s} castShadow receiveShadow /></Occluder>
       ))}
-      <mesh geometry={p.chair} material={painted} position={[-9.6, DECK_Y, 27.6]} rotation-y={0.6} castShadow receiveShadow />
-      <mesh geometry={p.boards} material={painted} position={[4.5, DECK_Y, 28.4]} rotation-y={Math.PI / 2} castShadow receiveShadow />
-      <mesh geometry={p.ball} material={painted} position={[-8.9, DECK_Y + 0.34, -2.2]} rotation={[0.5, 0.4, 0.3]} castShadow />
+      <Occluder><mesh geometry={p.chair} material={painted} position={[GUARD_AT.x, DECK_Y, GUARD_AT.z]} rotation-y={Math.PI} castShadow receiveShadow /></Occluder>
+      {BOARD_RACKS.map(([x, z]) => (
+        <mesh key={x} geometry={p.boards} material={painted} position={[x, DECK_Y, z]} castShadow receiveShadow onClick={tap(() => onBoard?.())} />
+      ))}
       {([[-7.85, 2, 0], [-7.85, 23, 0], [7.85, 2, Math.PI], [7.85, 23, Math.PI]] as const).map(([x, z, turn]) => (
         <mesh key={`${x},${z}`} geometry={p.ladder} material={chrome} position={[x, DECK_Y, z]} rotation-y={turn} castShadow />
       ))}
@@ -280,6 +286,7 @@ export function Pool({ onLane, onFloor }: { onLane?: (lane: number) => void; onF
   )
 }
 
+const BOARD_RACKS = [[-10.9, 3.2], [10.6, 6]]
 const COPING_SIDE = box(0.44, 0.12, 25.8, 0.05)
 const COPING_END = box(15, 0.12, 0.44, 0.05)
 const CORNER = box(1, WALL_H + 1, 1, 0.12)

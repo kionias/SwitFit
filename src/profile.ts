@@ -6,7 +6,7 @@ const ID_KEY = 'swim-pool.client'
 
 export type Profile = { name: string; look: Look }
 
-const fresh = () => ({ style: 0, color: PRESETS[Math.floor(Math.random() * PRESETS.length)].hex })
+const fresh = () => ({ style: 0, color: PRESETS[Math.floor(Math.random() * 6)].hex })
 
 /** The gender is null until chosen on the first visit. */
 export function loadProfile(): { name: string; look: Omit<Look, 'gender'> & { gender: Look['gender'] | null } } {

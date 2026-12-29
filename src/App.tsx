@@ -47,24 +47,27 @@ export function App() {
     )
   }
 
-  const create = () => {
-    history.pushState(null, '', `/r/${newRoomCode()}`)
-    setProfile(null)
-    setPath(location.pathname)
+  const go = (to: string) => {
+    history.pushState(null, '', to)
+    setPath(to)
   }
   const room = roomFromPath(path)
   if (room && profile) {
-    return <Failure><Suspense fallback={<p className="loading" role="status">물을 받고 있어요…</p>}><PoolRoom key={room} room={room} profile={profile} /></Suspense></Failure>
+    return <Failure><Suspense fallback={<p className="loading" role="status">광장을 준비하고 있어요…</p>}><PoolRoom key={room} room={room} profile={profile} /></Suspense></Failure>
   }
   return (
     <Failure>
       <Suspense fallback={null}><Scene now={Date.now} /></Suspense>
-      {room ? <Entry onEnter={setProfile} /> : (
+      {room || path === '/' ? (
+        <Entry key={path} invited={!!room} onEnter={(p) => {
+          setProfile(p)
+          if (!room) go(`/r/${newRoomCode()}`)
+        }} />
+      ) : (
         <main className="card">
           <h1>우리끼리 수영장</h1>
-          {path === '/' ? <p>링크 하나면 친구 30명까지 모여 나란히 헤엄칠 수 있어요.</p>
-            : <p role="alert">링크가 올바르지 않아요. 친구에게 다시 받아 주세요.</p>}
-          <button className="primary" onClick={create}>{path === '/' ? '우리 수영장 만들기' : '새 수영장 만들기'}</button>
+          <p role="alert">링크가 올바르지 않아요. 친구에게 다시 받아 주세요.</p>
+          <button className="primary" onClick={() => go('/')}>새 수영장 만들기</button>
         </main>
       )}
     </Failure>

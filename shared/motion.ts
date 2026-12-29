@@ -2,8 +2,12 @@ export type Point = { x: number; z: number }
 export type Stroke = 'free' | 'back' | 'breast' | 'fly'
 /** The locker room and shower are private: only the plaza and pool have positions friends can see. */
 export type Area = 'plaza' | 'locker' | 'shower' | 'pool'
+/** Worn or carried in the pool: the board means legs only, fins are fast, the snorkel is for looks. */
+export const GEAR = ['board', 'fins', 'snorkel'] as const
+export type Gear = (typeof GEAR)[number]
+type Worn = { [G in Gear]?: true }
 /** `plaza` marks walks that go round the fountain. */
-export type MoveAct = { k: 'move'; from: Point; to: Point; t0: number; plaza?: true; board?: true }
+export type MoveAct = { k: 'move'; from: Point; to: Point; t0: number; plaza?: true } & Worn
 export type SwimAct = {
   k: 'swim'
   from: Point
@@ -14,11 +18,9 @@ export type SwimAct = {
   dir: 1 | -1
   t0: number
   enterMs: number
-  /** Holding a kickboard: legs only. */
-  board?: true
   /** Entering from the starting block: walk there, get set, then fly. */
   dive?: { walkMs: number }
-}
+} & Worn
 export type Act = MoveAct | SwimAct
 export type Pose = Point & {
   heading: number; moving: boolean; inWater: boolean; entering: boolean
@@ -33,6 +35,7 @@ export const POOL = { halfWidth: 7.5, length: 25 }
 export const DECK = { halfWidth: 11.5, minZ: -5, maxZ: 30 }
 export const SPEED: Record<Stroke, number> = { free: 1.5, fly: 1.4, back: 1.25, breast: 1.1 }
 const BOARD_SPEED = 0.6
+const FINS_SPEED = 1.35
 export const BLOCK_Z = -0.85
 const READY_MS = 1300
 const FLY_MS = 750
@@ -69,7 +72,7 @@ export function distanceAt(act: Act, now: number): number {
   if (act.k === 'move') return 0
   return Math.max(0, (swimSpeed(act) * (now - act.t0 - act.enterMs)) / 1000)
 }
-export const swimSpeed = (act: SwimAct) => SPEED[act.stroke] * (act.board ? BOARD_SPEED : 1)
+export const swimSpeed = (act: SwimAct) => SPEED[act.stroke] * (act.board ? BOARD_SPEED : 1) * (act.fins ? FINS_SPEED : 1)
 
 /** Position along the lap, ignoring how the swimmer got into the water. */
 function lapAt(act: SwimAct, now: number): { z: number; dir: 1 | -1 } {
@@ -148,20 +151,20 @@ const pointAt = (act: Act, now: number): Point => {
   return { x, z }
 }
 
-const held = (act: Act) => (act.board ? { board: true as const } : {})
+const worn = (act: Act, only: readonly Gear[] = GEAR): Worn => Object.fromEntries(only.filter((g) => act[g]).map((g) => [g, true]))
 
 export function startMove(prev: Act, to: Point, now: number, area: Area = 'pool'): MoveAct {
   const from = pointAt(prev, now)
-  return area === 'plaza' ? { k: 'move', from, to: clampPlaza(to), t0: now, plaza: true } : { k: 'move', from, to: clampPoint(to), t0: now, ...held(prev) }
+  return area === 'plaza' ? { k: 'move', from, to: clampPlaza(to), t0: now, plaza: true } : { k: 'move', from, to: clampPoint(to), t0: now, ...worn(prev) }
 }
 
-/** Where the `index`-th person in an area stands on arrival; plaza arrivals look past the fountain at the pool building. */
+/** Where the `index`-th person in an area stands on arrival; plaza arrivals see the pool's door beside the fountain. */
 export function spawn(area: Area, index: number, now: number): MoveAct {
   if (area !== 'plaza') {
     const spot = { x: -9.5, z: 2 + (index % 10) * 2 }
     return { k: 'move', from: spot, to: spot, t0: now }
   }
-  const angle = Math.PI + ((index % 10) % 2 ? 1 : -1) * Math.ceil((index % 10) / 2) * 0.16
+  const angle = 2.15 + ((index % 10) % 2 ? 1 : -1) * Math.ceil((index % 10) / 2) * 0.16
   const r = 7.5 + (Math.floor(index / 10) % 3) * 1.4
   const spot = { x: Math.sin(angle) * r, z: Math.cos(angle) * r }
   return { k: 'move', from: spot, to: spot, t0: now, plaza: true }
@@ -169,7 +172,7 @@ export function spawn(area: Area, index: number, now: number): MoveAct {
 
 export function startSwim(prev: Act, lane: number, track: number, stroke: Stroke, now: number): SwimAct {
   const from = pointAt(prev, now)
-  const base = { k: 'swim' as const, from, lane, track, stroke, t0: now, ...held(prev) }
+  const base = { k: 'swim' as const, from, lane, track, stroke, t0: now, ...worn(prev) }
   if (prev.k === 'swim' && prev.lane === lane && prev.track === track && now >= prev.t0 + prev.enterMs) {
     const { z, dir } = lapAt(prev, now)
     return { ...base, z0: z, dir, enterMs: 0 }
@@ -188,19 +191,19 @@ export function joinSwim(prev: Act, leader: SwimAct, track: number, now: number)
     enterMs = Math.max(enterMsFor(distance(from, meeting)), leader.t0 + leader.enterMs - now)
   }
   const { z, dir } = lapAt(leader, now + enterMs)
-  return { k: 'swim', from, lane: leader.lane, track, stroke: leader.stroke, z0: z, dir, t0: now, enterMs, ...held(leader) }
+  return { k: 'swim', from, lane: leader.lane, track, stroke: leader.stroke, z0: z, dir, t0: now, enterMs, ...worn(leader, ['board', 'fins']), ...worn(prev, ['snorkel']) }
 }
 
 export function startDive(prev: Act, lane: number, track: number, stroke: Stroke, now: number): SwimAct {
   const from = pointAt(prev, now)
   const walkMs = Math.max(300, (distance(from, { x: trackX(lane, 2), z: BLOCK_Z }) / ENTER_SPEED) * 1000)
-  return { k: 'swim', from, lane, track, stroke, z0: DIVE_TO, dir: 1, t0: now, enterMs: walkMs + READY_MS + FLY_MS, dive: { walkMs }, ...held(prev) }
+  return { k: 'swim', from, lane, track, stroke, z0: DIVE_TO, dir: 1, t0: now, enterMs: walkMs + READY_MS + FLY_MS, dive: { walkMs }, ...worn(prev) }
 }
 
-/** Picks up or puts down the kickboard without interrupting what I am doing. */
-export function withBoard(act: Act, on: boolean, now: number): Act {
-  const { board: _, ...rest } = act
-  const next: Act = on ? { ...rest, board: true } : rest
+/** Puts gear on or off without interrupting what I am doing. */
+export function withGear(act: Act, gear: Gear, on: boolean, now: number): Act {
+  const next: Act = { ...act, [gear]: true }
+  if (!on) delete next[gear]
   if (act.k === 'move' || now < act.t0 + act.enterMs) return next
   const { z, dir } = lapAt(act, now)
   const { dive: _dive, ...swim } = next as SwimAct

@@ -1,114 +1,127 @@
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useRef } from 'react'
-import {
-  CapsuleGeometry, CircleGeometry, type Group, type InstancedMesh, LatheGeometry, type Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  Object3D, RingGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3,
-} from 'three'
+import { CircleGeometry, type Group, type InstancedMesh, type Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, RingGeometry, SphereGeometry, Vector3 } from 'three'
 import { sample } from '../../shared/motion'
 import type { Player } from '../../shared/protocol'
-import { CAPS, SUITS } from '../colors'
-import { DECK_Y, DEPTH } from './Pool'
-import { model, part } from './shapes'
+import { Avatar, type Parts } from './Avatar'
+import { DECK_Y, TAP_PX } from './kit'
+import { DEPTH } from './Pool'
 import { limbs } from './strokes'
 
-const SKIN = '#ffcba8'
 const DROPS = 7
+/** Standing on a starting block. */
+const BLOCK_TOP = DECK_Y + 0.6
 
-const ball = new SphereGeometry(1, 24, 18)
-const profile = [[0, -0.2], [0.09, -0.195], [0.142, -0.13], [0.15, -0.03], [0.137, 0.07], [0.125, 0.14], [0.085, 0.195], [0, 0.21]]
-
-// Shared by everyone in the pool, so thirty friends cost draw calls but only one set of buffers.
 const geo = {
-  head: model(
-    part(ball, SKIN, { size: [0.222, 0.215, 0.215] }),
-    part(ball, SKIN, { at: [0.216, -0.02, 0], size: [0.03, 0.045, 0.035] }),
-    part(ball, SKIN, { at: [-0.216, -0.02, 0], size: [0.03, 0.045, 0.035] }),
-    part(ball, '#ffb98f', { at: [0, -0.045, 0.214], size: [0.022, 0.018, 0.018] }),
-    part(new TorusGeometry(0.036, 0.0075, 6, 14, Math.PI), '#b4564a', { at: [0, -0.09, 0.193], turn: [0.35, 0, Math.PI] }),
-    part(ball, '#ff9c8a', { at: [0.122, -0.07, 0.166], size: [0.034, 0.02, 0.014], turn: [0, 0.62, 0] }),
-    part(ball, '#ff9c8a', { at: [-0.122, -0.07, 0.166], size: [0.034, 0.02, 0.014], turn: [0, -0.62, 0] }),
-    part(new TorusGeometry(0.228, 0.014, 8, 36), '#ffffff', { at: [0, 0.02, 0], turn: [Math.PI / 2, 0, 0] }),
-    ...[-1, 1].flatMap((s) => [
-      part(new TorusGeometry(0.053, 0.015, 8, 22), '#ffffff', { at: [s * 0.076, 0.012, 0.205], turn: [0, s * 0.33, 0], size: [1.12, 0.9, 1] }),
-    ]),
-  ),
-  lens: model(...[-1, 1].map((s) => part(ball, '#1d3a52', { at: [s * 0.076, 0.012, 0.2], turn: [0, s * 0.33, 0], size: [0.054, 0.044, 0.026] }))),
-  cap: model(
-    part(new SphereGeometry(0.236, 30, 16, 0, Math.PI * 2, 0, Math.PI * 0.46), '#ffffff'),
-    part(new TorusGeometry(0.234, 0.012, 8, 36), '#ffffff', { at: [0, 0.03, 0], turn: [Math.PI / 2, 0, 0] }),
-  ),
-  torso: new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), 24),
-  shoulders: part(ball, SKIN, { at: [0, 0.165, 0], size: [0.115, 0.06, 0.09] }),
-  arm: model(part(new CapsuleGeometry(0.046, 0.2, 6, 14), SKIN, { at: [0, -0.11, 0] }), part(ball, SKIN, { at: [0, -0.265, 0.005], size: [0.05, 0.058, 0.04] })),
-  leg: model(part(new CapsuleGeometry(0.06, 0.2, 6, 14), SKIN, { at: [0, -0.13, 0] }), part(ball, SKIN, { at: [0, -0.29, 0.035], size: [0.057, 0.042, 0.092] })),
   shade: new CircleGeometry(0.3, 20),
   wake: new RingGeometry(0.86, 1, 32),
   drop: new SphereGeometry(0.03, 8, 6),
   touch: new SphereGeometry(0.6, 8, 6),
 }
 const mat = {
-  skin: new MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }),
-  lens: new MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.35 }),
   shade: new MeshBasicMaterial({ color: '#0f5674', transparent: true, opacity: 0.3, depthWrite: false }),
   contact: new MeshBasicMaterial({ color: '#6b4326', transparent: true, opacity: 0.28, depthWrite: false }),
   drop: new MeshStandardMaterial({ color: '#f4feff', roughness: 0.1, transparent: true, opacity: 0.85 }),
 }
-const capMats = CAPS.map((c) => new MeshStandardMaterial({ color: c.hex, roughness: 0.3 }))
-const suitMats = SUITS.map((c) => new MeshStandardMaterial({ color: c.hex, roughness: 0.45 }))
 
 const spot = new Vector3()
 const dummy = new Object3D()
 const turnTowards = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k
 
-type Props = { player: Player; now: () => number; self: boolean; talking: boolean; tag: (id: string) => HTMLElement | undefined; onPick?: (id: string) => void }
+type Props = {
+  player: Player; now: () => number; self: boolean; talking: boolean; holding: boolean
+  tag: (id: string) => HTMLElement | undefined; onPick?: (id: string) => void
+}
 
-export function Swimmer({ player, now, self, talking, tag, onPick }: Props) {
+export function Swimmer({ player, now, self, talking, holding, tag, onPick }: Props) {
   const root = useRef<Group>(null)
   const body = useRef<Group>(null)
   const roll = useRef<Group>(null)
-  const parts = useRef<Record<'armL' | 'armR' | 'legL' | 'legR', Mesh | null>>({ armL: null, armR: null, legL: null, legR: null })
+  const parts = useRef<Parts>({})
   const shade = useRef<Mesh>(null)
   const wake = useRef<Mesh>(null)
   const drops = useRef<InstancedMesh>(null)
   const placed = useRef(false)
-  const shadowed = useRef(false)
+  const shadowed = useRef(true)
   // Drops move away from the origin, so bounds computed once would hide them.
   useLayoutEffect(() => { drops.current!.frustumCulled = false }, [])
 
   useFrame(({ camera, size }, dt) => {
     const t = now()
-    const pose = sample(player.act, t)
+    const { act } = player
+    const pose = sample(act, t)
     const seconds = t / 1000
     const k = placed.current ? 1 - Math.exp(-dt * 12) : 1
     placed.current = true
 
+    const { dive } = pose
     const lying = pose.inWater && pose.moving
     // Keep the 1 m body from poking through the walls during turns.
     const z = pose.inWater ? Math.min(24.4, Math.max(0.6, pose.z)) : pose.z
     root.current!.position.set(pose.x, 0, z)
-    if (pose.moving) root.current!.rotation.y = turnTowards(root.current!.rotation.y, pose.heading, k)
+    if (pose.moving || dive) root.current!.rotation.y = turnTowards(root.current!.rotation.y, pose.heading, k)
 
-    const stroke = player.act.k === 'swim' ? player.act.stroke : 'breast'
-    const l = lying ? limbs(stroke, seconds) : null
-    const step = pose.moving ? Math.sin(seconds * 11) * 0.7 : 0
+    const l = lying ? limbs(act.k === 'swim' ? act.stroke : 'breast', seconds, act.board) : null
+    const step = pose.moving && !dive ? Math.sin(seconds * 11) * 0.7 : 0
     const float = pose.inWater ? Math.sin(seconds * 1.8) * 0.03 : 0
-    const height = lying ? 0.02 + l!.lift : pose.inWater ? -0.3 + float : DECK_Y + 0.5 + Math.abs(step) * 0.05
     const b = body.current!
-    b.position.y += (height - b.position.y) * k
-    b.rotation.x += ((lying ? Math.PI / 2 : 0) - b.rotation.x) * k
+    const { armL, armR, legL, legR, head, board, finL, finR, snorkel } = parts.current
+    if (dive?.step === 'fly') {
+      const f = dive.k
+      b.position.y = (1 - f) * (BLOCK_TOP + 0.42) + Math.sin(f * Math.PI) * 0.45
+      b.rotation.x = 1.1 + f * 1.05
+    } else {
+      const height = dive ? BLOCK_TOP + 0.4 : lying ? 0.02 + l!.lift : pose.inWater ? -0.3 + float : DECK_Y + 0.5 + Math.abs(step) * 0.05
+      b.position.y += (height - b.position.y) * k
+      b.rotation.x += ((dive ? 1 : lying ? Math.PI / 2 : 0) - b.rotation.x) * k
+    }
     roll.current!.rotation.y = turnTowards(roll.current!.rotation.y, l?.roll ?? 0, k)
 
-    const rest = pose.inWater ? { arm: 0.9, swing: Math.sin(seconds * 2.4) * 0.3 } : { arm: 0.16, swing: 0 }
-    const wave = talking && !lying
-    const { armL, armR, legL, legR } = parts.current
-    armL!.rotation.set(l ? l.armL : step + rest.swing, 0, l ? l.spread : rest.arm)
-    armR!.rotation.set(wave ? 0 : l ? l.armR : -step - rest.swing, 0, wave ? -2.6 + Math.sin(seconds * 9) * 0.3 : l ? -l.spread : -rest.arm)
-    legL!.rotation.set(l ? l.legL : -step, 0, l?.kick ?? 0)
-    legR!.rotation.set(l ? l.legR : step, 0, -(l?.kick ?? 0))
+    const wave = talking && !lying && !holding
+    if (dive) {
+      const fly = dive.step === 'fly'
+      armL!.rotation.set(fly ? -3.05 : -1, 0, fly ? -0.25 : 0.05)
+      armR!.rotation.set(fly ? -3.05 : -1, 0, fly ? 0.25 : -0.05)
+      legL!.rotation.set(fly ? 0 : -1.35, 0, 0)
+      legR!.rotation.set(fly ? 0 : -0.6, 0, 0)
+    } else if (holding && !lying) {
+      armL!.rotation.set(-2.9, 0, 0.12)
+      armR!.rotation.set(-2.9, 0, -0.12)
+      legL!.rotation.set(-step, 0, 0)
+      legR!.rotation.set(step, 0, 0)
+    } else {
+      const rest = pose.inWater ? { arm: 0.9, swing: Math.sin(seconds * 2.4) * 0.3 } : { arm: 0.16, swing: 0 }
+      armL!.rotation.set(l ? l.armL : step + rest.swing, 0, l ? l.spread : rest.arm)
+      armR!.rotation.set(wave ? 0 : l ? l.armR : -step - rest.swing, 0, wave ? -2.6 + Math.sin(seconds * 9) * 0.3 : l ? -l.spread : -rest.arm)
+      legL!.rotation.set(l ? l.legL : -step, 0, l?.kick ?? 0)
+      legR!.rotation.set(l ? l.legR : step, 0, -(l?.kick ?? 0))
+    }
+    const onBack = act.k === 'swim' && act.stroke === 'back'
+    // Kicking with the board out front, people look where they are going.
+    head!.rotation.x = lying && act.board && !onBack ? -0.85 : dive?.step === 'ready' ? 0.2 : 0
+    // Short arms have to stretch to reach past a big head.
+    armL!.scale.y = armR!.scale.y = lying && act.board && !onBack ? 1.9 : 1
+    if (snorkel) snorkel.visible = !!act.snorkel
+    for (const fin of [finL, finR]) {
+      if (!fin) continue
+      fin.visible = !!act.fins
+      // Flat on the deck, pointed with the toes in the water.
+      fin.rotation.x = lying || dive?.step === 'fly' ? 1.35 : 0
+    }
+    if (board) {
+      board.visible = !!act.board && !dive
+      if (!lying) {
+        board.position.set(0.235, -0.04, 0.03)
+        board.rotation.set(0, Math.PI / 2, 0)
+      } else {
+        board.position.set(0, onBack ? 0.02 : 0.86, onBack ? 0.2 : 0.12)
+        board.rotation.set(0, 0, 0)
+      }
+    }
 
     const label = tag(player.id)
     if (label) {
-      spot.set(pose.x, b.position.y + (lying ? 0.45 : 0.8), z).project(camera)
+      spot.set(pose.x, b.position.y + (lying ? 0.45 : holding ? 1.35 : 0.8), z).project(camera)
       label.style.visibility = spot.z < 1 ? 'visible' : 'hidden'
       label.style.transform = `translate(${((spot.x + 1) / 2) * size.width}px, ${((1 - spot.y) / 2) * size.height}px) translate(-50%, -100%)`
     }
@@ -120,24 +133,28 @@ export function Swimmer({ player, now, self, talking, tag, onPick }: Props) {
     }
     // On the pool floor while in the water, right under the feet on the deck.
     const under = shade.current!
+    under.visible = !dive
     under.position.y = pose.inWater ? -DEPTH + 0.02 : DECK_Y + 0.012
     under.material = pose.inWater ? mat.shade : mat.contact
     under.scale.set(pose.inWater ? 1 : 0.75, pose.inWater ? 1.7 : 0.75, 1)
     const ring = wake.current!
     ring.visible = pose.inWater
     const phase = Math.abs((seconds * (lying ? 1.1 : 0.45) + pose.x) % 1)
-    ring.scale.setScalar(0.25 + phase * (lying ? 0.5 : 0.6))
+    // A dive opens with one big splash that settles within a second.
+    const burst = act.k === 'swim' && act.dive && lying ? Math.max(0, 1 - (t - act.t0 - act.enterMs) / 900) : 0
+    ring.scale.setScalar(0.25 + phase * (lying ? 0.5 : 0.6) + burst * 0.7)
     ;(ring.material as MeshBasicMaterial).opacity = (1 - phase) * 0.5
 
     // Kicked-up drops behind the feet, each on its own little arc.
     const spray = drops.current!
     spray.visible = lying
     if (lying) {
+      const big = 1 + burst * 2.2
       for (let i = 0; i < DROPS; i++) {
         const life = (seconds * 1.7 + i / DROPS) % 1
         const sideways = Math.sin(i * 12.9 + Math.floor(seconds * 1.7 + i / DROPS) * 4.1)
-        dummy.position.set(sideways * (0.08 + life * 0.18), life * 0.95 - life * life * 1.05 + 0.03, -0.42 - life * 0.28)
-        dummy.scale.setScalar((1 - life) * (0.6 + (i % 3) * 0.35))
+        dummy.position.set(sideways * (0.08 + life * 0.18) * big, (life * 0.95 - life * life * 1.05) * big + 0.03, -0.42 * (1 - burst) - life * 0.28)
+        dummy.scale.setScalar((1 - life) * (0.6 + (i % 3) * 0.35) * big)
         dummy.updateMatrix()
         spray.setMatrixAt(i, dummy.matrix)
       }
@@ -145,38 +162,18 @@ export function Swimmer({ player, now, self, talking, tag, onPick }: Props) {
     }
   })
 
-  const limb = (key: 'armL' | 'armR' | 'legL' | 'legR') => {
-    const arm = key.startsWith('arm')
-    const side = key.endsWith('L') ? 1 : -1
-    return (
-      <mesh key={key} ref={(m) => { parts.current[key] = m }} geometry={arm ? geo.arm : geo.leg} material={mat.skin}
-        position={[side * (arm ? 0.142 : 0.075), arm ? 0.14 : -0.15, 0]} />
-    )
-  }
-
   return (
-    <group ref={root} rotation-y={2.5 /* face the camera until the first step */}>
+    <group ref={root} rotation-y={player.area === 'plaza' ? -0.35 : 2.5 /* face the camera until the first step */}>
       <mesh ref={shade} geometry={geo.shade} material={mat.shade} rotation-x={-Math.PI / 2} />
       <mesh ref={wake} geometry={geo.wake} rotation-x={-Math.PI / 2} position-y={0.012}>
         <meshBasicMaterial color="#ffffff" transparent depthWrite={false} />
       </mesh>
       <instancedMesh ref={drops} args={[geo.drop, mat.drop, DROPS]} />
-      <group ref={body}>
-        <group ref={roll}>
-          <mesh geometry={geo.torso} material={suitMats[player.look.suit]} />
-          <mesh geometry={geo.shoulders} material={mat.skin} />
-          {limb('armL')}{limb('armR')}{limb('legL')}{limb('legR')}
-          <group position-y={0.4}>
-            <mesh geometry={geo.head} material={mat.skin} />
-            <mesh geometry={geo.lens} material={mat.lens} />
-            <mesh geometry={geo.cap} material={capMats[player.look.cap]} rotation-x={-0.22} />
-          </group>
-        </group>
-      </group>
+      <group ref={body}><group ref={roll}><Avatar look={player.look} outfit={player.area === 'pool' ? 'swim' : 'street'} parts={parts} /></group></group>
       <mesh geometry={geo.touch} visible={false} position-y={0.3} onClick={(e) => {
         if (self) return
         e.stopPropagation()
-        if (e.delta <= 6) onPick?.(player.id)
+        if (e.delta <= TAP_PX) onPick?.(player.id)
       }} />
     </group>
   )

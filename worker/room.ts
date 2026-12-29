@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { type Act, type Ball, REACH, type SwimAct, TRACKS, ballAt, joinSwim, sample, spawn, startDive, startMove, startSwim, throwBall, withBoard } from '../shared/motion'
+import { type Act, type Ball, REACH, type SwimAct, TRACKS, ballAt, joinSwim, sample, spawn, startDive, startMove, startSwim, throwBall, withGear } from '../shared/motion'
 import { CAPACITY, type ClientMsg, type ErrorCode, type Player, type ServerMsg, parseClientMsg } from '../shared/protocol'
 
 /** Lives in the socket attachment, so it survives hibernation and disappears with the connection. */
@@ -100,15 +100,15 @@ export class Room extends DurableObject<Cloudflare.Env> {
     for (const m of others) this.send(m.ws, { t: 'joined', player })
   }
 
-  private act(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'move' | 'swim' | 'with' | 'board' }>) {
+  private act(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'move' | 'swim' | 'with' | 'gear' }>) {
     const now = Date.now()
     const { player } = info
     if (player.area !== 'pool' && (msg.t !== 'move' || player.area !== 'plaza')) return this.fail(ws, 'wrong-place')
     let act: Act
     if (msg.t === 'move') {
       act = startMove(player.act, msg.to, now, player.area)
-    } else if (msg.t === 'board') {
-      act = withBoard(player.act, msg.on, now)
+    } else if (msg.t === 'gear') {
+      act = withGear(player.act, msg.gear, msg.on, now)
     } else if (msg.t === 'swim') {
       const stay = player.act.k === 'swim' && player.act.lane === msg.lane
       const track = stay ? (player.act as SwimAct).track : this.freeTrack(msg.lane, 2, player.id)
@@ -140,7 +140,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
     const at = 'holder' in ball ? null : ballAt(ball, now)
     if (!at || player.act.k === 'swim' || Math.hypot(at.x - pose.x, at.z - pose.z) > REACH) return this.fail(ws, 'too-far')
     if (player.act.board) {
-      const act = withBoard(player.act, false, now)
+      const act = withGear(player.act, 'board', false, now)
       this.update(ws, info, { act })
       this.broadcast({ t: 'act', id: player.id, act })
     }

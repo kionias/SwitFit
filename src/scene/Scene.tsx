@@ -1,24 +1,40 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { NeutralToneMapping, Object3D, PMREMGenerator, Vector3 } from 'three'
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { NeutralToneMapping, Object3D, PMREMGenerator, type PerspectiveCamera, Vector3 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { type Act, type Point, sample } from '../../shared/motion'
-import { SAYINGS } from '../../shared/protocol'
+import { type Act, type Area, type Point, sample } from '../../shared/motion'
+import { type Look, type Player, SAYINGS } from '../../shared/protocol'
 import type { RoomState } from '../net'
+import type { Wash } from '../shower'
+import { Ball } from './Ball'
+import { calm, focus } from './kit'
+import { Plaza } from './Plaza'
 import { Pool } from './Pool'
+import { Locker, Shower } from './Rooms'
+import { Staff } from './Staff'
 import { Swimmer } from './Swimmer'
 
 const CALM_MS = 31
 const BUSY_MS = 15
 const HOLD_MS = 1500
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const SLOW_MS = 45
 const SLOW_FRAMES = 60
 
-/** Low sun behind the windows, plus soft reflections on everything glossy. */
-function Light({ shadows }: { shadows: boolean }) {
+type Vec = [number, number, number]
+type View = { target: Vec; offset: Vec; tall: Vec; near: number; far: number; low: number; sun: Vec; span: number; glow: number }
+
+const INSIDE = { target: [0, 0.78, 0] as Vec, offset: [0.9, 0.35, 2.7] as Vec, tall: [0.6, 0.3, 3.3] as Vec, near: 1.5, far: 3.7, low: 1.62, sun: [2.6, 6, 4] as Vec, span: 5, glow: 0.8 }
+const VIEWS: Record<Area, View> = {
+  plaza: { target: [0, 1.7, 0], offset: [2.9, 1.7, -7.2], tall: [3.4, 2.6, -9], near: 4, far: 26, low: 1.6, sun: [-20, 24, -17], span: 24, glow: 0.5 },
+  locker: INSIDE,
+  shower: INSIDE,
+  pool: { target: [0, 0, 8], offset: [9, 5, -5.6], tall: [7.5, 7.5, -6.4], near: 4, far: 30, low: 1.42, sun: [-23, 22, 12.5], span: 24, glow: 0.5 },
+}
+
+/** Sun for each place, plus soft reflections on everything glossy. */
+function Light({ shadows, area }: { shadows: boolean; area: Area }) {
   const { gl, scene } = useThree()
   const [aim] = useState(() => new Object3D())
   useEffect(() => {
@@ -34,14 +50,19 @@ function Light({ shadows }: { shadows: boolean }) {
       maker.dispose()
     }
   }, [gl, scene])
-  aim.position.set(0, 0, 12.5)
+  const { sun, span, glow } = VIEWS[area]
+  const z = area === 'pool' ? 12.5 : 0
+  aim.position.set(0, 0, z)
   return (
     <>
+      <fog attach="fog" args={['#c9e0e8', 60, 170]} />
+      <hemisphereLight args={['#fff4e4', '#9ed6d4', glow]} />
+      <directionalLight position={[8, 9, -16]} intensity={0.35} color="#fff4e6" />
       <primitive object={aim} />
       <directionalLight
-        target={aim} position={[-23, 22, 25]} intensity={3.9} color="#ffdfb0" castShadow={shadows}
+        key={area} target={aim} position={[sun[0], sun[1], sun[2] + z]} intensity={area === 'pool' || area === 'plaza' ? 3.9 : 2.6} color="#ffdfb0" castShadow={shadows}
         shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-radius={3}
-        shadow-camera-left={-24} shadow-camera-right={24} shadow-camera-top={20} shadow-camera-bottom={-20} shadow-camera-near={1} shadow-camera-far={75}
+        shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-near={1} shadow-camera-far={75}
       />
     </>
   )
@@ -84,55 +105,84 @@ function Pacer({ onSlow }: { onSlow: () => void }) {
 }
 
 /** Keeps the camera on me while leaving angle and zoom to the user. */
-function Follow({ act, now }: { act?: Act; now: () => number }) {
-  const { camera, gl } = useThree()
+function Follow({ act, area, now, tour }: { act?: Act; area: Area; now: () => number; tour: boolean }) {
+  const { camera, gl, size } = useThree()
   const controls = useRef<OrbitControls>(null)
+  const inside = area === 'locker' || area === 'shower'
+  const joined = useRef(false)
   useEffect(() => {
+    const v = VIEWS[area]
     const c = new OrbitControls(camera, gl.domElement)
     c.enablePan = false
     c.enableDamping = !calm
-    c.minDistance = 4
-    c.maxDistance = 38
+    c.minDistance = v.near
+    c.maxDistance = v.far
     c.minPolarAngle = 0.25
-    c.maxPolarAngle = 1.42
-    // Stay on the open sides of the building, never behind its walls.
-    c.minAzimuthAngle = Math.PI / 2
-    c.maxAzimuthAngle = Math.PI
-    c.target.set(0, 0, 8)
-    const portrait = innerHeight > innerWidth
-    camera.position.copy(c.target).add(portrait ? new Vector3(4, 8, -10.5) : new Vector3(6.5, 6, -8))
+    c.maxPolarAngle = v.low
+    c.autoRotate = tour && !calm
+    c.autoRotateSpeed = 0.5
+    c.target.set(...v.target)
+    camera.position.copy(c.target).add(new Vector3(...(innerHeight > innerWidth ? v.tall : v.offset)))
     c.update()
+    joined.current = false
     controls.current = c
     return () => c.dispose()
-  }, [camera, gl])
-  const joined = useRef(false)
+  }, [camera, gl, area, tour])
+  // The dressing panels cover part of the screen, so centre me in the rest.
+  useEffect(() => {
+    const cam = camera as PerspectiveCamera
+    const { width: w, height: h } = size
+    if (!inside) cam.clearViewOffset()
+    else if (w > h) cam.setViewOffset(w, h, w * 0.17, 0, w, h)
+    else cam.setViewOffset(w, h, 0, h * 0.2, w, h)
+  }, [camera, size, inside])
   useFrame((_, dt) => {
     const c = controls.current
     if (!c) return
-    if (act) {
+    if (act && !inside) {
       const p = sample(act, now())
       const k = joined.current ? 1 - Math.exp(-Math.min(dt, 0.1) * 3) : 1
       joined.current = true
-      const move = new Vector3(p.x, 0, p.z).sub(c.target).multiplyScalar(k)
+      const move = new Vector3(p.x, VIEWS[area].target[1], p.z).sub(c.target).multiplyScalar(k)
       c.target.add(move)
       camera.position.add(move)
     }
     c.update()
-  })
+    focus.copy(c.target)
+  }, -1)
   return null
 }
 
 type Props = {
   room?: RoomState
+  area?: Area
   now: () => number
-  onLane?: (lane: number) => void
+  /** What I am trying on, and how far my shower is. */
+  look?: Look
+  wash?: RefObject<Wash>
+  /** Shared words of the pool staff: whom the lifeguard is calling, and the coach's order. */
+  warned?: Player | null
+  order?: string
+  onLane?: (lane: number, at: Point) => void
   onFloor?: (p: Point) => void
   onPick?: (id: string) => void
+  onBlock?: (lane: number) => void
+  onBoard?: () => void
+  onBall?: () => void
+  onSoon?: (name: string) => void
 }
 
-export default function Scene({ room, now, onLane, onFloor, onPick }: Props) {
-  const players = room ? [...room.players.values()] : []
+export default function Scene({ room, area = 'plaza', now, look, wash, warned, order, onLane, onFloor, onPick, onBlock, onBoard, onBall, onSoon }: Props) {
+  const shared = area === 'plaza' || area === 'pool'
+  const players = room && shared ? [...room.players.values()].filter((p) => p.area === area) : []
   const me = room?.selfId ? room.players.get(room.selfId) : undefined
+  const ball = room?.ball
+  const place: Record<Area, () => ReactNode> = {
+    plaza: () => <Plaza onFloor={onFloor} onSoon={onSoon} />,
+    locker: () => look && <Locker look={look} />,
+    shower: () => look && wash && <Shower look={look} wash={wash} />,
+    pool: () => <Pool onLane={onLane} onFloor={onFloor} onBlock={onBlock} onBoard={onBoard} />,
+  }
   const tags = useRef(new Map<string, HTMLElement>())
   // 0: everything, 1: fewer pixels, 2: no shadows either.
   const [saving, setSaving] = useState(0)
@@ -140,16 +190,30 @@ export default function Scene({ room, now, onLane, onFloor, onPick }: Props) {
   const tag = useCallback((id: string) => tags.current.get(id), [])
   return (
     <>
-    <Canvas className="scene" shadows="percentage" dpr={saving ? 1 : [1, 1.5]} gl={{ toneMapping: NeutralToneMapping }} frameloop="demand" camera={{ fov: 42, near: 0.2, far: 160 }}>
+    <Canvas className="scene" onCreated={({ gl }) => { gl.domElement.style.touchAction = 'none' }} shadows="percentage" dpr={saving ? 1 : [1, 1.5]} gl={{ toneMapping: NeutralToneMapping }} frameloop="demand" camera={{ fov: 42, near: 0.2, far: 160 }}>
       <Pacer onSlow={onSlow} />
-      <Light shadows={saving < 2} />
-      <Follow act={me?.act} now={now} />
-      <Pool onLane={onLane} onFloor={onFloor} />
+      <Light shadows={saving < 2} area={area} />
+      <Follow act={me?.area === area ? me.act : undefined} area={area} now={now} tour={!room} />
+      <group key={area}>{place[area]()}</group>
+      {area === 'pool' && ball && <Ball ball={ball} players={room.players} now={now} onBall={onBall} />}
+      {area === 'pool' && room && <Staff players={room.players} now={now} warned={warned?.id ?? null} tag={tag} />}
       {players.map((p) => (
-        <Swimmer key={p.id} player={p} now={now} self={p.id === me?.id} talking={room!.sayings.has(p.id)} tag={tag} onPick={onPick} />
+        <Swimmer key={p.id} player={p} now={now} self={p.id === me?.id} talking={room!.sayings.has(p.id)} holding={!!ball && 'holder' in ball && ball.holder === p.id} tag={tag} onPick={onPick} />
       ))}
     </Canvas>
     <div className="tags">
+      {area === 'pool' && room && ([
+        ['guard', '안전요원', warned && `삑! ${warned.name}님, 레인을 가로지르면 위험해요!`],
+        ['coach', '강사님', order],
+      ] as const).map(([id, name, words]) => (
+        <div key={id} className="tag tag-staff" ref={(el) => {
+          if (el) tags.current.set(id, el)
+          return () => { tags.current.delete(id) }
+        }}>
+          {words && <div className="bubble">{words}</div>}
+          {name}
+        </div>
+      ))}
       {players.map((p) => (
         <div key={p.id} className={p.id === me?.id ? 'tag tag-self' : 'tag'} ref={(el) => {
           if (el) tags.current.set(p.id, el)

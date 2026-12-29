@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react'
-import type { Stroke } from '../shared/motion'
+import type { Area, Gear, Stroke } from '../shared/motion'
 import { CAPACITY, type Player, SAYINGS } from '../shared/protocol'
 import type { RoomState } from './net'
 import { type DayRecord, type createRecorder, pacePer100, totalMeters } from './records'
+import { STROKE_NAMES } from './staff'
 import type { createSound } from './sound'
 
-const STROKES: [Stroke, string][] = [['free', '자유형'], ['back', '배영'], ['breast', '평영'], ['fly', '접영']]
+const STROKES: [Stroke, string][] = Object.entries(STROKE_NAMES) as [Stroke, string][]
+
+const GEAR_NAMES: [Gear, string][] = [['board', '킥판'], ['fins', '오리발'], ['snorkel', '스노쿨']]
+
+const whereIs = (p: Player) =>
+  p.act.k === 'swim' ? '수영 중' : { plaza: '광장', locker: '탈의실', shower: '샤워장', pool: '쉬는 중' }[p.area]
 
 const clock = (ms: number) => {
   const s = Math.floor(ms / 1000)
@@ -17,6 +23,10 @@ type Panel = 'friends' | 'say' | 'records' | 'invite' | null
 type Props = {
   state: RoomState | null
   me?: Player
+  area: Area
+  holding: boolean
+  /** The coach's order and how much of it I have done. */
+  coach: string
   stroke: Stroke
   notice: string
   recorder: ReturnType<typeof createRecorder>
@@ -26,11 +36,15 @@ type Props = {
   say: (text: string) => void
   onStroke: (s: Stroke) => void
   onRest: () => void
+  onGear: (g: Gear) => void
+  onDive: () => void
+  onBall: () => void
+  onGo: (area: Area) => void
   onSay: (n: number) => void
   onWith: (id: string) => void
 }
 
-export function Hud({ state, me, stroke, notice, recorder, sound, picked, onPicked, say, onStroke, onRest, onSay, onWith }: Props) {
+export function Hud({ state, me, area, holding, coach, stroke, notice, recorder, sound, picked, onPicked, say, onStroke, onRest, onGear, onDive, onBall, onGo, onSay, onWith }: Props) {
   const [panel, setPanel] = useState<Panel>(null)
   const [muted, setMuted] = useState(sound.muted)
   const friends = [...(state?.players.values() ?? [])].filter((p) => p.id !== me?.id)
@@ -62,23 +76,22 @@ export function Hud({ state, me, stroke, notice, recorder, sound, picked, onPick
       setPanel('invite')
     }
   }
-  const beside = (p: Player) => (
-    <button className="small" disabled={p.act.k !== 'swim'} onClick={() => { onWith(p.id); onPicked(null); setPanel(null) }}>
-      {p.act.k === 'swim' ? '나란히 수영' : '쉬는 중'}
-    </button>
-  )
+  const beside = (p: Player) => area === 'pool' && p.act.k === 'swim'
+    ? <button className="small" onClick={() => { onWith(p.id); onPicked(null); setPanel(null) }}>나란히 수영</button>
+    : <span className="where">{whereIs(p)}</span>
   const row = (r: DayRecord) => {
     const pace = pacePer100(r)
     return <li key={r.day}><span>{r.day}</span><span>{meters(totalMeters(r))}</span><span>{clock(r.swimMs)}</span><span>{pace ? `${clock(pace * 1000)}/100m` : '-'}</span></li>
   }
 
-  const status = state?.status === 'open' ? '' : state?.status === 'reconnecting' ? '연결이 끊겨 다시 들어가고 있어요…' : '수영장에 들어가고 있어요…'
+  const status = state?.status === 'open' ? '' : state?.status === 'reconnecting' ? '연결이 끊겨 다시 들어가고 있어요…' : '광장에 들어가고 있어요…'
   return (
     <div className="hud">
       <header>
         <button aria-expanded={panel === 'friends'} onClick={() => toggle('friends')}>친구 {state?.players.size ?? 0}/{CAPACITY}</button>
+        {area === 'pool' && <button onClick={() => onGo('plaza')}>광장</button>}
         <span className="grow" />
-        <button aria-pressed={!muted} onClick={() => { sound.setMuted(!muted); setMuted(!muted) }}>{muted ? '소리 꺼짐' : '소리 켜짐'}</button>
+        <button aria-label="소리" aria-pressed={!muted} onClick={() => { sound.setMuted(!muted); setMuted(!muted) }}>{muted ? '소리 끔' : '소리 켬'}</button>
         <button className="accent" onClick={invite}>초대</button>
       </header>
 
@@ -116,22 +129,39 @@ export function Hud({ state, me, stroke, notice, recorder, sound, picked, onPick
         </section>
       )}
 
-      <footer>
+      {area === 'plaza' && (
+        <footer>
+          <p className="hint">바닥을 누르면 걸어요. 화살표가 있는 수영장으로 들어가 보세요.</p>
+          <div className="bar">
+            <button className="accent" disabled={!me} onClick={() => onGo('locker')}>수영장 들어가기</button>
+            <button aria-expanded={panel === 'say'} onClick={() => toggle('say')}>인사</button>
+            <button aria-expanded={panel === 'records'} onClick={() => toggle('records')}>기록</button>
+          </div>
+        </footer>
+      )}
+      {area === 'pool' && <footer>
+        <p className="hint order">강사님 지시: {coach}</p>
         <p className="hint">
-          {me?.act.k === 'swim' ? `${me.act.lane + 1}번 레인 · 이번 수영 ${meters(recorder.session.meters)} · ${clock(recorder.session.ms)}`
-            : '레인을 누르면 헤엄치고, 바닥을 누르면 걸어요 (숫자 키 1~6)'}
+          {me?.act.k === 'swim' ? `${me.act.lane + 1}번 레인${me.act.board ? ' · 킥판 발차기' : ''} · 이번 수영 ${meters(recorder.session.meters)} · ${clock(recorder.session.ms)}`
+            : holding ? '던질 곳이나 친구를 눌러 공을 던지세요'
+              : <>레인은 수영, 스타트대는 다이빙, 바닥은 걷기<span className="keys"> (숫자 키 1~6)</span></>}
         </p>
         <div className="bar">
           <div className="strokes" role="group" aria-label="영법">
             {STROKES.map(([s, label]) => <button key={s} aria-pressed={stroke === s} onClick={() => onStroke(s)}>{label}</button>)}
           </div>
+          <div className="strokes" role="group" aria-label="장비">
+            {GEAR_NAMES.map(([g, label]) => <button key={g} aria-pressed={!!me?.act[g]} onClick={() => onGear(g)}>{label}</button>)}
+          </div>
           <div className="actions">
+            <button onClick={onDive}>스타트</button>
             <button disabled={me?.act.k !== 'swim'} onClick={onRest}>쉬기</button>
+            <button onClick={onBall}>{holding ? '던지기' : '공'}</button>
             <button aria-expanded={panel === 'say'} onClick={() => toggle('say')}>인사</button>
             <button aria-expanded={panel === 'records'} onClick={() => toggle('records')}>기록</button>
           </div>
         </div>
-      </footer>
+      </footer>}
     </div>
   )
 }

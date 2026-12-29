@@ -133,16 +133,16 @@ test('the ball is mirrored', () => {
   expect(state.ball).toEqual({ holder: 'a' })
 })
 
-test('a dropped swimmer gets the kickboard back', () => {
+test('a dropped swimmer gets the gear back', () => {
   last().open()
   welcome()
   last().get({ t: 'went', id: 'me', area: 'pool', act: stand })
-  last().get({ t: 'act', id: 'me', act: { ...swim, board: true } })
+  last().get({ t: 'act', id: 'me', act: { ...swim, board: true, fins: true } })
   last().end(1006)
   vi.advanceTimersByTime(1000)
   last().open()
   welcome()
-  expect(last().sent.map((m) => m.t).filter((t) => ['go', 'board', 'swim'].includes(t))).toEqual(['go', 'board', 'swim'])
+  expect(last().sent.map((m) => m.t).filter((t) => ['go', 'gear', 'swim'].includes(t))).toEqual(['go', 'gear', 'gear', 'swim'])
 })
 
 test('leaving the pool ends the swim', () => {

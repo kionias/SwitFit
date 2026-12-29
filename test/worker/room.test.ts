@@ -199,9 +199,17 @@ describe('pool toys', () => {
   test('a kickboard shows on the swimmer and changes the swim', async () => {
     const a = await enter()
     const b = await enter()
-    a.send({ t: 'board', on: true })
+    a.send({ t: 'gear', gear: 'board', on: true })
     expect((await b.next('act', (m) => m.id === a.id)).act.board).toBe(true)
     expect((await a.swim(1)).board).toBe(true)
+  })
+
+  test('fins can be worn while holding the ball', async () => {
+    const a = await holder()
+    a.send({ t: 'gear', gear: 'fins', on: true })
+    expect((await a.next('act', (m) => m.id === a.id)).act.fins).toBe(true)
+    await a.settled()
+    expect(a.all('ball')).toHaveLength(1)
   })
 
   test('diving starts from the block and still assigns separate tracks', async () => {
@@ -245,7 +253,7 @@ describe('pool toys', () => {
     ['leaves the site', (f: Friend) => f.ws.close()],
     ['leaves the pool', (f: Friend) => f.send({ t: 'go', area: 'plaza' })],
     ['starts swimming', (f: Friend) => f.send({ t: 'swim', lane: 0, stroke: 'free' })],
-    ['takes a kickboard', (f: Friend) => f.send({ t: 'board', on: true })],
+    ['takes a kickboard', (f: Friend) => f.send({ t: 'gear', gear: 'board', on: true })],
   ])('the ball is dropped when the holder %s', async (_, leave) => {
     const a = await holder()
     const b = await enter()

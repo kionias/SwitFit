@@ -1,4 +1,4 @@
-import type { Act, Ball } from '../shared/motion'
+import { type Act, type Ball, GEAR } from '../shared/motion'
 import type { ClientMsg, ErrorCode, Look, Player, ServerMsg } from '../shared/protocol'
 
 export type RoomState = {
@@ -68,7 +68,7 @@ export function connectRoom(opts: {
         set({ status: 'open', selfId: m.id, players: new Map(m.players.map((p) => [p.id, p.id === m.id && resume ? { ...p, area: resume.area } : p])), ball: m.ball, error: null })
         syncClock()
         if (resume && resume.area !== 'plaza') send({ t: 'go', area: resume.area })
-        if (resume?.act.board) send({ t: 'board', on: true })
+        for (const gear of GEAR) if (resume?.act[gear]) send({ t: 'gear', gear, on: true })
         if (resume?.act.k === 'swim') send({ t: 'swim', lane: resume.act.lane, stroke: resume.act.stroke })
         resume = null
         break

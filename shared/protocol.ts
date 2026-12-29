@@ -1,4 +1,4 @@
-import { type Act, type Area, type Ball, type Point, type Stroke, LANES, SPEED } from './motion'
+import { type Act, type Area, type Ball, GEAR, type Gear, type Point, type Stroke, LANES, SPEED } from './motion'
 
 export const CAPACITY = 30
 export const MAX_MESSAGE = 512
@@ -18,7 +18,7 @@ export type ClientMsg =
   | { t: 'look'; look: Look }
   | { t: 'move'; to: Point }
   | { t: 'swim'; lane: number; stroke: Stroke; dive?: true }
-  | { t: 'board'; on: boolean }
+  | { t: 'gear'; gear: Gear; on: boolean }
   | { t: 'grab' }
   | { t: 'throw'; to: Point }
   | { t: 'with'; id: string }
@@ -86,8 +86,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       if (!isIndex(m.lane, LANES) || typeof m.stroke !== 'string' || !Object.hasOwn(SPEED, m.stroke)) return null
       if (m.dive !== undefined && m.dive !== true) return null
       return { t: 'swim', lane: m.lane, stroke: m.stroke as Stroke, ...(m.dive && { dive: true }) }
-    case 'board':
-      return typeof m.on === 'boolean' ? { t: 'board', on: m.on } : null
+    case 'gear':
+      return GEAR.includes(m.gear) && typeof m.on === 'boolean' ? { t: 'gear', gear: m.gear, on: m.on } : null
     case 'grab':
       return { t: 'grab' }
     case 'with':

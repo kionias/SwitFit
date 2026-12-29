@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   type Act, type MoveAct, type SwimAct,
-  BLOCK_Z, FOUNTAIN_R, PLAZA_R, ballAt, clampPoint, distanceAt, inPool, joinSwim, sample, spawn, startDive, startMove, startSwim, throwBall, trackX, withBoard,
+  BLOCK_Z, FOUNTAIN_R, PLAZA_R, ballAt, clampPoint, distanceAt, inPool, joinSwim, sample, spawn, startDive, startMove, startSwim, throwBall, trackX, withGear,
 } from '../shared/motion'
 
 const swim = (over: Partial<SwimAct> = {}): SwimAct => ({
@@ -115,21 +115,48 @@ describe('kickboard', () => {
     expect(distanceAt(swim({ board: true }), 11_000)).toBeCloseTo(9)
   })
   test('taking it mid-lap continues from the same spot', () => {
-    const act = withBoard(swim(), true, 11_000)
+    const act = withGear(swim(), 'board', true, 11_000)
     expect(act).toMatchObject({ k: 'swim', board: true, stroke: 'free', track: 2 })
     expect(sample(act, 11_000).z).toBeCloseTo(15)
-    expect(withBoard(act, false, 12_000).board).toBeUndefined()
+    expect(withGear(act, 'board', false, 12_000).board).toBeUndefined()
   })
   test('taking it does not interrupt a walk', () => {
     const walk = startMove(standing(-9, 0), { x: -9, z: 20 }, 0)
-    expect(sample(withBoard(walk, true, 1000), 3000)).toEqual(sample(walk, 3000))
+    expect(sample(withGear(walk, 'board', true, 1000), 3000)).toEqual(sample(walk, 3000))
   })
   test('is kept while walking and swimming, and shared when side by side', () => {
-    const held = withBoard(standing(-9, 5), true, 0)
+    const held = withGear(standing(-9, 5), 'board', true, 0)
     expect(startMove(held, { x: -9, z: 9 }, 0).board).toBe(true)
     expect(startSwim(held, 1, 2, 'back', 0).board).toBe(true)
     expect(joinSwim(standing(0, -2), swim({ board: true }), 1, 5000).board).toBe(true)
     expect(joinSwim(held, swim(), 1, 5000).board).toBeUndefined()
+  })
+})
+
+describe('fins and snorkel', () => {
+  test('fins make every stroke faster', () => {
+    for (const stroke of ['free', 'back', 'breast', 'fly'] as const) {
+      expect(distanceAt(swim({ stroke, fins: true }), 11_000)).toBeGreaterThan(distanceAt(swim({ stroke }), 11_000) * 1.25)
+    }
+    expect(distanceAt(swim({ board: true, fins: true }), 11_000)).toBeGreaterThan(distanceAt(swim({ board: true }), 11_000))
+  })
+  test('a snorkel does not change the speed', () => {
+    expect(distanceAt(swim({ snorkel: true }), 11_000)).toBeCloseTo(15)
+  })
+  test('gear is worn together and taken off one by one', () => {
+    let act: Act = standing(-9, 5)
+    for (const g of ['board', 'fins', 'snorkel'] as const) act = withGear(act, g, true, 0)
+    expect(startSwim(act, 1, 2, 'free', 0)).toMatchObject({ board: true, fins: true, snorkel: true })
+    act = withGear(act, 'board', false, 0)
+    expect(act).toMatchObject({ fins: true, snorkel: true })
+    expect(act.board).toBeUndefined()
+  })
+  test('side by side people move at the same speed but keep their own snorkel', () => {
+    const me = withGear(withGear(standing(0, -2), 'snorkel', true, 0), 'fins', true, 0)
+    const joined = joinSwim(me, swim(), 1, 5000)
+    expect(joined).toMatchObject({ snorkel: true })
+    expect(joined.fins).toBeUndefined()
+    expect(joinSwim(standing(0, -2), swim({ fins: true }), 1, 5000).fins).toBe(true)
   })
 })
 
