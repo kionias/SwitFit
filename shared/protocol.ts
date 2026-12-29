@@ -30,8 +30,9 @@ export type ServerMsg =
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const CODE_CHARS = 'abcdefghijklmnopqrstuvwxyz234567'
 
+/** Also strips letters that render as nothing, such as the Hangul filler. */
 export const cleanName = (raw: string) =>
-  [...raw.replace(/\p{C}/gu, '').trim()].slice(0, MAX_NAME).join('').trim()
+  [...raw.replace(/[\p{C}\u115F\u1160\u2800\u3164\uFFA0]/gu, '').trim()].slice(0, MAX_NAME).join('').trim()
 
 const isIndex = (v: unknown, size: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < size
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -75,6 +76,6 @@ export function newRoomCode(): string {
 }
 
 export function roomFromPath(path: string): string | null {
-  const code = path.match(/^\/r\/([^/]+)$/)?.[1]
+  const code = path.match(/^\/r\/([^/]+)\/?$/)?.[1]
   return code && isRoomCode(code) ? code : null
 }

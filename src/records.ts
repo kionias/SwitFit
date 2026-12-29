@@ -30,6 +30,7 @@ export function pacePer100(r: DayRecord): number | null {
 export function createRecorder(records: DayRecord[]) {
   let current = NaN
   let counted = 0
+  let saved = records
   return {
     records,
     session: { meters: 0, ms: 0 },
@@ -46,6 +47,12 @@ export function createRecorder(records: DayRecord[]) {
         this.session.ms += (meters / SPEED[act.stroke]) * 1000
       }
       counted = until
+    },
+    /** shortcut: two tabs swimming at once overwrite each other; merge with storage if people do that. */
+    save() {
+      if (this.records === saved) return
+      saved = this.records
+      saveRecords(saved)
     },
   }
 }

@@ -7,7 +7,8 @@ type Info = { joinedAt: number; clientId?: string; player?: Player }
 type Member = { ws: WebSocket; info: Info & { clientId: string; player: Player } }
 
 const SWEEP_MS = 30_000
-const SILENT_MS = 60_000
+// Longer than the client's own limit; hidden tabs ping only about once a minute.
+const SILENT_MS = 150_000
 const RATE_WINDOW_MS = 10_000
 const RATE_LIMIT = 20
 const FLOOD_LIMIT = 60
@@ -55,7 +56,9 @@ export class Room extends DurableObject<Cloudflare.Env> {
     const now = Date.now()
     for (const ws of this.ctx.getWebSockets()) {
       const info: Info | null = ws.deserializeAttachment()
-      const lastSeen = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? info?.joinedAt ?? 0
+      // Pings do not keep a socket that never joined.
+      const pinged = info?.player ? this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() : undefined
+      const lastSeen = pinged ?? info?.joinedAt ?? 0
       if (now - lastSeen > SILENT_MS) this.drop(ws, 1001, 'silent')
     }
     if (this.ctx.getWebSockets().some((ws) => ws.deserializeAttachment())) await this.ctx.storage.setAlarm(now + SWEEP_MS)

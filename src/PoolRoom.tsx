@@ -4,7 +4,7 @@ import type { ErrorCode } from '../shared/protocol'
 import { Hud } from './Hud'
 import { type RoomState, connectRoom } from './net'
 import { type Profile, clientId } from './profile'
-import { createRecorder, loadRecords, saveRecords } from './records'
+import { createRecorder, loadRecords } from './records'
 import Scene from './scene/Scene'
 import { createSound } from './sound'
 
@@ -35,21 +35,21 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
       url: `${location.origin.replace(/^http/, 'ws')}/socket?room=${room}`,
       name: profile.name, look: profile.look, clientId: clientId(),
       onState: (s) => { latest.current = s; setState(s) },
-      onActEnd: (act, until) => { recorder.add(act, until, today()); saveRecords(recorder.records) },
+      onActEnd: (act, until) => { recorder.add(act, until, today()); recorder.save() },
     })
     setConn(c)
     const count = () => {
       const s = latest.current
       const self = s?.selfId ? s.players.get(s.selfId) : undefined
-      if (self) recorder.add(self.act, c.now(), today())
+      if (self) recorder.add(self.act, c.connectedUntil(), today())
     }
     let n = 0
     const timer = setInterval(() => {
       count()
-      if (++n % 10 === 0) saveRecords(recorder.records)
+      if (++n % 10 === 0) recorder.save()
       tick(n)
     }, 1000)
-    const leave = () => { count(); saveRecords(recorder.records) }
+    const leave = () => { count(); recorder.save() }
     const wake = () => { if (!document.hidden) c.wake() }
     addEventListener('pagehide', leave)
     addEventListener('online', wake)
@@ -73,6 +73,9 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   }, [notice])
   useEffect(() => { if (state?.error) setNotice(ERRORS[state.error.code]) }, [state?.error])
 
+  const over = state?.status === 'full' || state?.status === 'replaced'
+  useEffect(() => { if (over) sound.stop() }, [over, sound])
+
   // Splash when I reach the water from the deck.
   const act = me?.act
   useEffect(() => {
@@ -86,7 +89,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.('input, textarea')) return
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.('input, textarea')) return
       const lane = Number(e.key) - 1
       if (Number.isInteger(lane) && lane >= 0 && lane < LANES) swim(lane)
     }

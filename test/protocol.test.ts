@@ -13,6 +13,7 @@ describe('cleanName', () => {
     ['가나다라마바사아자차카', '가나다라마바사아자차'],
     ['🏊🏊🏊🏊🏊🏊🏊🏊🏊🏊🏊', '🏊🏊🏊🏊🏊🏊🏊🏊🏊🏊'],
     [' \u200b\u3000 ', ''],
+    ['\u3164\u115f\u1160\u2800\uffa0', ''],
   ])('%j becomes %j', (raw, clean) => expect(cleanName(raw)).toBe(clean))
 })
 
@@ -57,6 +58,8 @@ describe('room codes', () => {
     expect(codes.every((c) => roomFromPath(`/r/${c}`) === c)).toBe(true)
     expect(new Set(codes).size).toBe(1000)
   })
+
+  test('a trailing slash is harmless', () => expect(roomFromPath('/r/abcdefgh2345/')).toBe('abcdefgh2345'))
 
   test.each(['/r/abcdefgh234', '/r/ABCDEFGH2345', '/r/abcdefgh2345x', '/r/abcdefgh2345/x', '/', '/r/'])(
     'rejects %s', (path) => expect(roomFromPath(path)).toBeNull())

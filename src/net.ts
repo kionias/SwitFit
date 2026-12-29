@@ -13,7 +13,8 @@ export type RoomState = {
 
 const CHECK_MS = 5_000
 const PING_MS = 20_000
-const SILENT_MS = 45_000
+// Browsers fire timers in hidden tabs only once a minute, so a healthy tab can look silent that long.
+const SILENT_MS = 90_000
 const SYNC_MS = 300_000
 const SAY_MS = 4_000
 const MAX_RETRY_MS = 15_000
@@ -153,6 +154,8 @@ export function connectRoom(opts: {
 
   return {
     now,
+    /** Server time up to which I was surely connected; stops shortly after the last message, e.g. while asleep. */
+    connectedUntil: () => Math.min(now(), heard + offset + PING_MS + CHECK_MS),
     send: send as (m: Exclude<ClientMsg, { t: 'join' } | { t: 'time' }>) => void,
     /** Call when the device comes back online or the tab becomes visible. */
     wake() {

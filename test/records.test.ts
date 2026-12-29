@@ -49,6 +49,19 @@ test('the recorder never counts the same stretch twice', () => {
   expect(rec.session.meters).toBeCloseTo(30)
 })
 
+test('an idle tab never overwrites what another tab saved', () => {
+  const setItem = vi.fn()
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem })
+  const rec = createRecorder([])
+  rec.add(walk, 60_000, day)
+  rec.save()
+  expect(setItem).not.toHaveBeenCalled()
+  rec.add({ ...swim, t0: 1 }, 12_000, day)
+  rec.save()
+  rec.save()
+  expect(setItem).toHaveBeenCalledTimes(1)
+})
+
 describe('storage', () => {
   const stub = (value: string | null) => {
     const store = { getItem: () => value, setItem: vi.fn() }

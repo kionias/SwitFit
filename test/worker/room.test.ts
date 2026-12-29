@@ -208,7 +208,7 @@ describe('robustness', () => {
     await runInDurableObject(stub(), (_, state) => {
       for (const ws of state.getWebSockets()) {
         const info = ws.deserializeAttachment()
-        if (info.player.id === gone.id) ws.serializeAttachment({ ...info, joinedAt: Date.now() - 61_000 })
+        if (info.player.id === gone.id) ws.serializeAttachment({ ...info, joinedAt: Date.now() - 151_000 })
       }
     })
     expect(await runDurableObjectAlarm(stub())).toBe(true)
@@ -216,6 +216,34 @@ describe('robustness', () => {
     await here.settled()
     expect(here.all('left')).toHaveLength(1)
     expect((await enter()).players).toHaveLength(2)
+  })
+
+  test('a connection that only pings and never joins is swept away', async () => {
+    const lurker = await connect()
+    const here = await enter()
+    const pong = new Promise((r) => lurker.ws.addEventListener('message', r))
+    lurker.ws.send('ping')
+    await pong
+    await runInDurableObject(stub(), (_, state) => {
+      for (const ws of state.getWebSockets()) {
+        const info = ws.deserializeAttachment()
+        if (!info.player) ws.serializeAttachment({ joinedAt: Date.now() - 151_000 })
+      }
+    })
+    await runDurableObjectAlarm(stub())
+    expect(await until(() => lurker.closed)).toBe(1001)
+    expect(here.closed).toBeNull()
+  })
+
+  test('a friend whose tab pings once a minute is not swept', async () => {
+    const slow = await enter()
+    await runInDurableObject(stub(), (_, state) => {
+      const [ws] = state.getWebSockets()
+      ws.serializeAttachment({ ...ws.deserializeAttachment(), joinedAt: Date.now() - 100_000 })
+    })
+    await runDurableObjectAlarm(stub())
+    await slow.settled()
+    expect(slow.closed).toBeNull()
   })
 
   test('an empty room stops its timer', async () => {

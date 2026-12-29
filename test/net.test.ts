@@ -122,15 +122,36 @@ test('reports my finished acts, ending a dropped one when the server was last he
   expect(ended).toEqual([[stand, swim.t0], [swim, heard]])
 })
 
-test('pings, and treats 45 silent seconds as a lost connection', () => {
+test('pings, and treats 90 silent seconds as a lost connection', () => {
   last().open()
   welcome()
   vi.advanceTimersByTime(20_000)
   expect(last().sent).toContain('ping')
-  vi.advanceTimersByTime(24_000)
+  vi.advanceTimersByTime(69_000)
   expect(FakeSocket.all).toHaveLength(1)
   vi.advanceTimersByTime(8_000)
   expect(FakeSocket.all).toHaveLength(2)
+})
+
+test('a hidden tab whose timers fire once a minute stays connected', () => {
+  last().open()
+  welcome()
+  for (let minute = 0; minute < 12; minute++) {
+    vi.setSystemTime(Date.now() + 55_000)
+    vi.advanceTimersByTime(5_000)
+    if (last().sent.at(-1) === 'ping') last().onmessage?.({ data: 'pong' })
+  }
+  expect(FakeSocket.all).toHaveLength(1)
+})
+
+test('time asleep is not connected time', () => {
+  last().open()
+  welcome()
+  const heard = Date.now()
+  vi.setSystemTime(heard + 10_000)
+  expect(conn.connectedUntil()).toBe(heard + 10_000)
+  vi.setSystemTime(heard + 8 * 3_600_000)
+  expect(conn.connectedUntil()).toBe(heard + 25_000)
 })
 
 test('waking after a long sleep reconnects at once', () => {

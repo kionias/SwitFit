@@ -35,7 +35,6 @@ export function createSound() {
 
   return {
     get muted() { return muted },
-    /** Must run inside a tap, or browsers block it. */
     start() {
       if (ctx || typeof AudioContext === 'undefined') return
       ctx = new AudioContext()
@@ -43,6 +42,9 @@ export function createSound() {
       out.gain.value = 0.5
       out.connect(ctx.destination)
       document.addEventListener('visibilitychange', apply)
+      // iOS keeps audio suspended until a tap reaches it, and again after a phone call.
+      document.addEventListener('touchend', apply)
+      document.addEventListener('click', apply)
       apply()
       const audio = ctx
       const target = out
@@ -84,6 +86,8 @@ export function createSound() {
     },
     stop() {
       document.removeEventListener('visibilitychange', apply)
+      document.removeEventListener('touchend', apply)
+      document.removeEventListener('click', apply)
       void ctx?.close()
       ctx = null
     },
