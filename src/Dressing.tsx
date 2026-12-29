@@ -1,10 +1,44 @@
 import { type ReactNode, type RefObject, useEffect, useState } from 'react'
 import type { HallArea } from '../shared/motion'
 import { CAP_INKS, type Goggles, type Look, NO_BAND, type Outfit, type Suit } from '../shared/protocol'
-import { CAPS, capInk, GOGGLES, PRESETS, SWIMSUITS, WARDROBE } from './colors'
+import { CAPS, capInk, GOGGLES, type Hsl, hexToHsl, hslToHex, PRESETS, SWIMSUITS, WARDROBE } from './colors'
 import { type Part, type Wash, scrub, toggleWater, washAt } from './shower'
 
-function ColorField({ label, name, value, onChange }: { label: string; name: string; value: string; onChange: (hex: string) => void }) {
+type FieldProps = {
+  label: string; name: string; value: string; onChange: (hex?: string) => void
+  /** What is stored now, which cancelling puts back; nothing if the colour is only a default. */ saved: string | undefined
+}
+/** The browser's own colour window has no button to close it, so this one is part of the page. */
+function FreeColor({ label, value, saved, onChange }: Omit<FieldProps, 'name'>) {
+  const [open, setOpen] = useState<{ saved: string | undefined; hsl: Hsl }>()
+  if (!open) return <button className="free-color" onClick={() => setOpen({ saved, hsl: hexToHsl(value) })}>직접 고르기<i style={{ background: value }} /></button>
+  // A swatch or product chosen meanwhile moves the sliders too.
+  const hsl = hslToHex(...open.hsl) === value ? open.hsl : hexToHsl(value)
+  const pick = (next: Hsl) => { setOpen({ ...open, hsl: next }); onChange(hslToHex(...next)) }
+  const Dropper = (window as { EyeDropper?: new () => { open(): Promise<{ sRGBHex: string }> } }).EyeDropper
+  // Closing the eyedropper with Escape rejects, which is not an error.
+  const drop = () => new Dropper!().open().then((r) => pick(hexToHsl(r.sRGBHex.toLowerCase())), () => {})
+  const close = () => setOpen(undefined)
+  const hue = (s: number, l: number) => `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h} ${s}% ${l}%)`)})`
+  const [h, s, l] = hsl
+  const tracks = [hue(s, l), `linear-gradient(to right, hsl(${h} 0% ${l}%), hsl(${h} 100% ${l}%))`, `linear-gradient(to right, #000, hsl(${h} ${s}% 50%), #fff)`]
+  return (
+    <div className="picker" role="group" aria-label={`${label} 직접 고르기`} ref={(el) => el?.scrollIntoView({ block: 'nearest' })}
+      onKeyDown={(e) => { if (e.key === 'Escape') { onChange(open.saved); close() } }}>
+      <i style={{ background: value }} />
+      {['색조', '채도', '밝기'].map((text, i) => (
+        <label key={text}>{text}<input type="range" max={i ? 100 : 360} value={Math.round(hsl[i])} style={{ background: tracks[i] }} onChange={(e) => pick(hsl.map((v, j) => j === i ? +e.target.value : v) as Hsl)} /></label>
+      ))}
+      <div className="next">
+        {Dropper && <button onClick={drop}>스포이드</button>}
+        <button onClick={() => { onChange(open.saved); close() }}>✕ 취소</button>
+        <button className="accent" onClick={close}>확인</button>
+      </div>
+    </div>
+  )
+}
+
+function ColorField({ label, name, value, saved, onChange }: FieldProps) {
   return (
     <fieldset>
       <legend>{label}</legend>
@@ -15,7 +49,7 @@ function ColorField({ label, name, value, onChange }: { label: string; name: str
           </label>
         ))}
       </div>
-      <label className="free-color">직접 고르기<input type="color" value={value} onChange={(e) => onChange(e.target.value.toLowerCase())} /></label>
+      <FreeColor key={name} label={label} value={value} saved={saved} onChange={onChange} />
     </fieldset>
   )
 }
@@ -48,7 +82,7 @@ function Dresser<K extends string>({ title, tabs, worn, onChange, more, own, onD
           </div>
         </fieldset>
       )}
-      {own?.(tab) || !(tab === 'band' && style === NO_BAND) && <ColorField label={`${label} 색상`} name={`${tab}-color`} value={color} onChange={(hex) => onChange(tab, { color: hex })} />}
+      {own?.(tab) || !(tab === 'band' && style === NO_BAND) && <ColorField label={`${label} 색상`} name={`${tab}-color`} value={color} saved={color} onChange={(hex) => onChange(tab, { color: hex! })} />}
       {more?.(tab)}
       <div className="next"><button onClick={onBack}>← 광장</button><button className="accent" onClick={onDone}>다 골랐어요 →</button></div>
     </section>
@@ -91,7 +125,12 @@ function Picker<T extends object>({ id, item, onChange, products, chip, parts, c
       <div className="tabs parts" role="group" aria-label="색을 바꿀 부분">
         {parts.map(([p, name]) => <button key={p} aria-pressed={key === p} onClick={() => setPart(p)}>{name}</button>)}
       </div>
-      <ColorField label={`${label} 색상`} name={`${id}-${key}`} value={hex} onChange={(c) => onChange({ ...item, [key]: c })} />
+      <ColorField label={`${label} 색상`} name={`${id}-${key}`} value={hex} saved={(item as Hues)[key] as string | undefined} onChange={(c) => {
+        const next = { ...item, [key]: c }
+        // A part without a colour of its own goes back to following its default.
+        if (c === undefined) delete next[key]
+        onChange(next)
+      }} />
       {children?.(key)}
     </>
   )
@@ -137,7 +176,7 @@ export function LockerPanel({ look, onChange, ...leave }: { look: Look; onChange
         : tab === 'cap' ? <SuitColors id="cap" item={look.cap} products={CAPS} prints={CAP_PRINTS} plain={capInk(look.cap)} second={look.cap.pattern && look.cap.pattern <= CAP_INKS ? '무늬' : undefined} onChange={(cap) => onChange({ ...look, cap })} />
         : tab === 'suit' && <SuitColors key={look.gender} id="suit" item={look.suit} products={SWIMSUITS[look.gender]} second="무늬·하의" prints={PRINTS} onChange={(suit) => onChange({ ...look, suit })} />}
       tabs={[['suit', '🩱 수영복', SUITS[look.gender]], ['cap', '🌼 수모', ['기본', '줄무늬', '꽃무늬']], ['goggles', '🥽 수경', ['둥근', '레이싱', '마스크', '슬림', '선수용', '각진', '와이드']], ['fins', '🦶 오리발']]}
-      more={(tab) => tab === 'fins' && <ColorField label="오리발 끝단 색상" name="fins-tip" value={look.fins.tip} onChange={(tip) => onChange({ ...look, fins: { ...look.fins, tip } })} />} />
+      more={(tab) => tab === 'fins' && <ColorField label="오리발 끝단 색상" name="fins-tip" value={look.fins.tip} saved={look.fins.tip} onChange={(tip) => onChange({ ...look, fins: { ...look.fins, tip: tip! } })} />} />
   )
 }
 
