@@ -1,4 +1,5 @@
 import type { Area } from '../shared/motion'
+import { bubbles } from './bubbles'
 
 const KEY = 'swim-pool.muted'
 
@@ -26,6 +27,12 @@ export function createSound() {
   let pool: GainNode | null = null
   let water: GainNode | null = null
   let level = { pool: 0, water: 0 }
+  /** The echo of a tiled hall. */
+  let hall: ConvolverNode | null = null
+  let strokes: AudioBuffer[] = []
+  let kicks: AudioBuffer[] = []
+  let splashes: AudioBuffer[] = []
+  let arm = 1
   try {
     muted = localStorage.getItem(KEY) === '1'
   } catch {
@@ -44,25 +51,19 @@ export function createSound() {
     pool?.gain.setTargetAtTime(pools, ctx.currentTime, 0.25)
     water?.gain.setTargetAtTime(waters, ctx.currentTime, 0.25)
   }
-  /** A short rush of water: filtered noise that swells and fades. */
-  const rush = (seconds: number, from: number, to: number, volume: number, attack: number) => {
+  /** Plays one of a few ready-made sounds, never quite the same way twice. `side` is -1 (left) to 1 (right). */
+  const play = (sounds: AudioBuffer[], volume: number, side: number) => {
     // Sounds started while suspended would all play at once on return.
-    if (!ctx || !out || muted || ctx.state !== 'running') return
-    const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate)
-    const data = buffer.getChannelData(0)
-    for (let i = 0; i < data.length; i++) {
-      const t = i / data.length
-      data[i] = (Math.random() * 2 - 1) * Math.min(1, t / attack) * (1 - t) ** 2.4 * (0.75 + 0.25 * Math.sin(t * 60 + Math.sin(t * 23) * 4))
-    }
+    if (!ctx || !out || !hall || muted || ctx.state !== 'running') return
     const src = ctx.createBufferSource()
-    src.buffer = buffer
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(from, ctx.currentTime)
-    filter.frequency.exponentialRampToValueAtTime(to, ctx.currentTime + seconds)
+    src.buffer = sounds[Math.floor(Math.random() * sounds.length)]
+    src.playbackRate.value = 0.88 + Math.random() * 0.24
     const gain = ctx.createGain()
-    gain.gain.value = volume
-    src.connect(filter).connect(gain).connect(out)
+    gain.gain.value = volume * (0.8 + Math.random() * 0.4)
+    const pan = ctx.createStereoPanner()
+    pan.pan.value = side * 0.35
+    src.connect(gain).connect(pan).connect(out)
+    pan.connect(hall)
     src.start()
   }
 
@@ -80,6 +81,28 @@ export function createSound() {
       document.addEventListener('click', apply)
       apply()
       const audio = ctx
+      const ready = (n: number, seconds: number, count: number, depth: number) => Array.from({ length: n }, () => {
+        const clip = audio.createBuffer(1, Math.floor(audio.sampleRate * seconds), audio.sampleRate)
+        clip.getChannelData(0).set(bubbles(audio.sampleRate, seconds, count, depth))
+        return clip
+      })
+      strokes = ready(5, 1.1, 520, 1)
+      kicks = ready(4, 0.5, 170, 0.9)
+      splashes = ready(2, 1.7, 1100, 1.7)
+      const echo = audio.createBuffer(2, Math.floor(audio.sampleRate * 1.5), audio.sampleRate)
+      for (let c = 0; c < 2; c++) {
+        const tail = echo.getChannelData(c)
+        let soft = 0
+        for (let i = 0; i < tail.length; i++) {
+          soft += ((Math.random() * 2 - 1) - soft) * 0.3
+          tail[i] = soft * (1 - i / tail.length) ** 3
+        }
+      }
+      hall = audio.createConvolver()
+      hall.buffer = echo
+      const wet = audio.createGain()
+      wet.gain.value = 0.35
+      hall.connect(wet).connect(out)
       const target = pool = ctx.createGain()
       pool.gain.value = level.pool
       pool.connect(out)
@@ -125,7 +148,7 @@ export function createSound() {
       else mix(area === 'pool' ? 1 : 0.12, 0)
     },
     shower(on: boolean) { mix(0.12, on ? 0.3 : 0) },
-    splash() { rush(0.9, 3200, 320, 1.3, 0.02) },
+    splash() { play(splashes, 1.5, 0) },
     /** Two trilled blasts. */
     whistle(volume: number) {
       if (!ctx || !out || muted || ctx.state !== 'running') return
@@ -160,8 +183,15 @@ export function createSound() {
       speechSynthesis.cancel()
       speechSynthesis.speak(words)
     },
-    /** One pull or kick; `size` is 0 to 1. */
-    stroke(size: number) { rush(0.32 + size * 0.3, 900 + size * 900 + Math.random() * 300, 260, 0.35 + size * 0.5, 0.25) },
+    /** One pull, from the left and right arm in turn; `size` is 0 to 1. */
+    stroke(size: number) {
+      arm = -arm
+      play(strokes, 0.45 + size * 0.55, size === 1 ? 0 : arm)
+    },
+    kick() {
+      arm = -arm
+      play(kicks, 0.3, arm * 0.5)
+    },
     stop() {
       document.removeEventListener('visibilitychange', apply)
       document.removeEventListener('touchend', apply)

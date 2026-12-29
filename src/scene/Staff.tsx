@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { useRef } from 'react'
+import { memo, useRef } from 'react'
 import { CylinderGeometry, type Group, SphereGeometry, TorusGeometry, Vector3 } from 'three'
 import { sample } from '../../shared/motion'
 import type { Look, Player } from '../../shared/protocol'
@@ -9,8 +9,8 @@ import { DECK_Y, box, painted } from './kit'
 import { model, part } from './shapes'
 
 export const GUARD_AT = { x: 9.7, z: 12.5 }
-const GUARD: Look = { gender: 'm', suit: { style: 1, color: '#e5322c' }, cap: { style: 0, color: '#ffc61f' }, goggles: { style: 1, color: '#e5322c' } }
-const COACH: Look = { gender: 'f', suit: { style: 1, color: '#2d3e55' }, cap: { style: 0, color: '#1f62cf' }, goggles: { style: 0, color: '#ffffff' } }
+const GUARD: Look = { gender: 'm', suit: { style: 1, color: '#e5322c' }, cap: { style: 0, color: '#ffc61f' }, goggles: { style: 1, color: '#e5322c' }, fins: { color: '#e5322c', tip: '#ffffff' } }
+const COACH: Look = { gender: 'f', suit: { style: 1, color: '#2d3e55' }, cap: { style: 0, color: '#1f62cf' }, goggles: { style: 0, color: '#ffffff' }, fins: { color: '#1f62cf', tip: '#ffffff' } }
 
 const whistle = model(
   part(new TorusGeometry(0.1, 0.006, 6, 24), '#e5322c', { at: [0, 0.12, 0.07], turn: [1.05, 0, 0], size: [1, 1.25, 1] }),
@@ -32,7 +32,7 @@ const spot = new Vector3()
 type Props = { players: ReadonlyMap<string, Player>; now: () => number; warned: string | null; tag: (id: string) => HTMLElement | undefined }
 
 /** The lifeguard on the tall chair and the coach walking the deck; both only exist on this screen. */
-export function Staff({ players, now, warned, tag }: Props) {
+export const Staff = memo(function Staff({ players, now, warned, tag }: Props) {
   const guard = useRef<Group>(null)
   const coach = useRef<Group>(null)
   const guardParts = useRef<Parts>({})
@@ -82,10 +82,10 @@ export function Staff({ players, now, warned, tag }: Props) {
         <mesh geometry={visor} material={painted} position-y={0.47} scale={1.13} />
       </group>
       <group ref={coach}>
-        <Avatar look={COACH} outfit="street" parts={coachParts} />
+        <Avatar look={COACH} outfit="street" street={{ top: 'hoodie', topColor: '#1f62cf', bottom: 'trousers', bottomColor: '#2d3e55' }} parts={coachParts} />
         <mesh geometry={whistle} material={painted} position={[0, 0.02, 0.02]} />
         <mesh geometry={clipboard} material={painted} position={[0.13, 0.03, 0.3]} rotation={[-0.75, 0.1, 0]} castShadow />
       </group>
     </>
   )
-}
+})

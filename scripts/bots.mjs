@@ -19,7 +19,7 @@ function bot(i) {
     const send = (m) => ws.readyState === WebSocket.OPEN && ws.send(typeof m === 'string' ? m : JSON.stringify(m))
     // Five bots share a lane; lanes rotate together so none overflows, except where a real person is.
     const swim = (round) => send({ t: 'swim', lane: (Math.floor(i / 5) + round) % 6, stroke: strokes[(i + round) % 4] })
-    ws.onopen = () => send({ t: 'join', name: `${names[i % 10]}${Math.floor(i / 10) || ''}`, look: { gender: 'mf'[i % 2], suit: item(i), cap: item(i + 3), goggles: item(i + 5) }, clientId: crypto.randomUUID() })
+    ws.onopen = () => send({ t: 'join', name: `${names[i % 10]}${Math.floor(i / 10) || ''}`, look: { gender: 'mf'[i % 2], suit: item(i), cap: item(i + 3), goggles: item(i + 5), fins: { color: item(i + 2).color, tip: item(i + 7).color } }, clientId: crypto.randomUUID() })
     ws.onmessage = (e) => {
       received++
       if (e.data === 'pong' || JSON.parse(e.data).t !== 'welcome') return

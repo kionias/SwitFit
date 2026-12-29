@@ -10,7 +10,7 @@ import Scene from './scene/Scene'
 import { BEAT } from './scene/strokes'
 import { newWash } from './shower'
 import { createSound } from './sound'
-import { WARN_MS, coachAt, crossesLanes, orderAt, orderText } from './staff'
+import { type Training, WARN_MS, crossedAt, orderText, train } from './staff'
 
 const ERRORS: Record<ErrorCode, string> = {
   'bad-request': '요청을 처리하지 못했어요. 다시 시도해 주세요.',
@@ -35,7 +35,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   const [look, setLook] = useState(profile.look)
   const wash = useRef(newWash(0))
   const wantsBall = useRef(false)
-  const training = useRef({ slot: -1, meters: 0 })
+  const training = useRef<Training | null>(null)
 
   const me = state?.selfId ? state.players.get(state.selfId) : undefined
   // Keep showing the same place while reconnecting.
@@ -48,9 +48,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
     const record = (act: Act, until: number) => {
       const before = recorder.session.meters
       recorder.add(act, until, today())
-      const order = orderAt(until)
-      if (training.current.slot !== order.slot) training.current = { slot: order.slot, meters: 0 }
-      if (act.k === 'swim' && act.stroke === order.stroke && !!act.board === order.board) training.current.meters += recorder.session.meters - before
+      training.current = train(training.current, act, recorder.session.meters - before, until)
     }
     const c = connectRoom({
       url: `${location.origin.replace(/^http/, 'ws')}/socket?room=${room}`,
@@ -111,12 +109,20 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
     const both = act.stroke === 'breast' || act.stroke === 'fly'
     const every = (BEAT[act.stroke] * 1000) / (act.board ? 3 : both ? 1 : 2)
     let id: ReturnType<typeof setTimeout>
+    let kick: ReturnType<typeof setTimeout> | undefined
     const beat = () => {
-      if (conn.now() > act.t0 + act.enterMs) sound.stroke(act.board ? 0.45 : both ? 1 : 0.75)
+      if (conn.now() > act.t0 + act.enterMs) {
+        if (act.board) sound.kick()
+        else {
+          sound.stroke(both ? 1 : 0.7)
+          // A kick between two pulls.
+          kick = setTimeout(sound.kick, every * 0.5)
+        }
+      }
       id = setTimeout(beat, every - (conn.now() % every))
     }
     id = setTimeout(beat, every - (conn.now() % every))
-    return () => clearTimeout(id)
+    return () => { clearTimeout(id); clearTimeout(kick) }
   }, [act, conn, sound])
   useEffect(() => { sound.place(area) }, [area, sound])
 
@@ -174,16 +180,13 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   }, [swim, area])
 
   const time = conn?.now() ?? 0
-  const order = orderAt(time)
-  const done = training.current.slot === order.slot ? Math.floor(training.current.meters) : 0
-  // The coach talks to whoever is closest while making the round.
-  const coach = coachAt(time)
-  const far = (p: Player) => { const at = sample(p.act, time); return Math.hypot(at.x - coach.x, at.z - coach.z) }
-  const nearest = area !== 'pool' ? undefined : [...(state?.players.values() ?? [])].filter((p) => p.area === 'pool').sort((a, b) => far(a) - far(b))[0]
-  const coaching = nearest?.id === me?.id && done >= order.meters ? `${orderText(order)} 완료! 잘했어요 👏` : `${nearest ? `${nearest.name}님, ` : ''}${orderText(order)} 갈게요!`
+  const { order, meters, doneAt } = training.current ?? train(null, { k: 'move', from: { x: 0, z: 0 }, to: { x: 0, z: 0 }, t0: 0 }, 0, time)
+  const done = doneAt !== null
+  const coaching = done ? `${orderText(order)} 완료! 잘했어요 👏` : `${me ? `${me.name}님, ` : ''}${orderText(order)} 갈게요!`
   const warned = area !== 'pool' ? null : [...(state?.players.values() ?? [])]
-    .filter((p) => p.area === 'pool' && time - p.act.t0 < WARN_MS && crossesLanes(p.act))
-    .sort((a, b) => b.act.t0 - a.act.t0)[0] ?? null
+    .filter((p) => p.area === 'pool').map((p) => ({ p, at: crossedAt(p.act) }))
+    .filter((c): c is { p: Player; at: number } => c.at !== null && time >= c.at && time - c.at < WARN_MS)
+    .sort((a, b) => b.at - a.at)[0]?.p ?? null
   const crossing = warned && `${warned.id} ${warned.act.t0}`
   const warnedName = warned?.name
   const mine = !!warned && warned.id === me?.id
@@ -225,7 +228,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
       )}
       {area === 'shower' && <ShowerPanel wash={wash} onWater={(on) => sound.shower(on)} onBack={() => go('locker')} onDone={() => go('pool')} />}
       <Hud
-        state={state} me={me} area={area} holding={holding} coach={`${orderText(order)} · ${done >= order.meters ? '완료 👏' : `${done}m 했어요`}`} stroke={stroke} notice={notice} recorder={recorder} sound={sound}
+        state={state} me={me} area={area} holding={holding} coach={`${orderText(order)} · ${done ? '완료 👏' : `${Math.floor(meters)}m 했어요`}`} stroke={stroke} notice={notice} recorder={recorder} sound={sound}
         picked={picked} onPicked={setPicked} say={say}
         onStroke={(s) => { setStroke(s); if (me?.act.k === 'swim') swim(me.act.lane, s) }}
         onRest={() => { if (me && conn) move(sample(me.act, conn.now())) }}

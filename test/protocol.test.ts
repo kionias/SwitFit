@@ -3,7 +3,7 @@ import { SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, roomFromPat
 
 const clientId = '3f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3d'
 const item = (style: number, color = '#12abef') => ({ style, color })
-const look = { gender: 'f', suit: item(2), cap: item(0), goggles: item(1) }
+const look = { gender: 'f', suit: item(2), cap: item(0), goggles: item(1), fins: { color: '#c62f9b', tip: '#ffffff' } }
 const join = { t: 'join', name: '민지', look, clientId }
 const parse = (v: unknown) => parseClientMsg(JSON.stringify(v))
 
@@ -43,7 +43,7 @@ describe('parseClientMsg', () => {
     { ...join, look: { cap: 0, suit: 7 } }, { ...join, look: null },
     { t: 'look', look: { ...look, gender: 'x' } }, { t: 'look', look: { ...look, cap: item(3) } },
     { t: 'look', look: { ...look, suit: item(0, 'red') } }, { t: 'look', look: { ...look, suit: item(0, '#fff;x') } },
-    { t: 'look', look: { ...look, goggles: undefined } }, { t: 'go', area: 'roof' }, { t: 'go' }, { t: 'go', area: 'toString' },
+    { t: 'look', look: { ...look, goggles: undefined } }, { t: 'look', look: { ...look, fins: undefined } }, { t: 'look', look: { ...look, fins: { color: '#c62f9b', tip: 'white' } } }, { t: 'go', area: 'roof' }, { t: 'go' }, { t: 'go', area: 'toString' },
     { t: 'swim', lane: 0, stroke: 'fly', dive: 1 }, { t: 'gear', on: true }, { t: 'gear', gear: 'board', on: 'yes' }, { t: 'gear', gear: 'jetpack', on: true }, { t: 'throw' }, { t: 'throw', to: { x: 'a', z: 2 } },
     { t: 'move', to: { x: null, z: 0 } }, { t: 'move', to: { x: '1', z: 0 } }, { t: 'move' },
     { t: 'swim', lane: -1, stroke: 'free' }, { t: 'swim', lane: 6, stroke: 'free' },

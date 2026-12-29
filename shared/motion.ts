@@ -20,6 +20,8 @@ export type SwimAct = {
   enterMs: number
   /** Entering from the starting block: walk there, get set, then fly. */
   dive?: { walkMs: number }
+  /** Still coming in from the deck, so ropes on the way are not held against this swimmer. */
+  ashore?: true
 } & Worn
 export type Act = MoveAct | SwimAct
 export type Pose = Point & {
@@ -35,7 +37,7 @@ export const POOL = { halfWidth: 7.5, length: 25 }
 export const DECK = { halfWidth: 11.5, minZ: -5, maxZ: 30 }
 export const SPEED: Record<Stroke, number> = { free: 1.5, fly: 1.4, back: 1.25, breast: 1.1 }
 const BOARD_SPEED = 0.6
-const FINS_SPEED = 1.35
+const FINS_SPEED = 1.8
 export const BLOCK_Z = -0.85
 const READY_MS = 1300
 const FLY_MS = 750
@@ -104,9 +106,72 @@ function detour({ from, to, plaza }: MoveAct) {
   return { rim, on, side, first: a.length, arc: arc * FOUNTAIN_R, last: b.length }
 }
 
+/** How far along the straight way (0 to 1) the first rope is crossed in the water, or null. */
+export function ropeOn(from: Point, to: Point): number | null {
+  const hits = [-5, -2.5, 0, 2.5, 5]
+    .filter((rope) => (from.x - rope) * (to.x - rope) < 0)
+    .map((rope) => (rope - from.x) / (to.x - from.x))
+    .filter((k) => { const z = from.z + (to.z - from.z) * k; return z >= 0 && z <= POOL.length })
+  return hits.length ? Math.min(...hits) : null
+}
+
+const ENDS = { near: -1.9, far: POOL.length + 1 }
+const SIDE = POOL.halfWidth + 0.6
+const CORNERS: Point[] = [{ x: -SIDE, z: ENDS.near }, { x: SIDE, z: ENDS.near }, { x: SIDE, z: ENDS.far }, { x: -SIDE, z: ENDS.far }]
+
+/** True when the straight way between two places on the deck leads through the water. */
+function wet(a: Point, b: Point): boolean {
+  let start = 0
+  let end = 1
+  for (const [p, d, min, max] of [[a.x, b.x - a.x, -POOL.halfWidth, POOL.halfWidth], [a.z, b.z - a.z, 0, POOL.length]]) {
+    if (d === 0) {
+      if (p <= min || p >= max) return false
+      continue
+    }
+    const [k1, k2] = [(min - p) / d, (max - p) / d]
+    start = Math.max(start, Math.min(k1, k2))
+    end = Math.min(end, Math.max(k1, k2))
+  }
+  return start < end
+}
+
+const length = (path: Point[]) => path.slice(1).reduce((sum, p, i) => sum + distance(path[i], p), 0)
+
+/** Shortest way over the deck, by at most two corners of the pool. */
+function overDeck(a: Point, b: Point): Point[] {
+  if (!wet(a, b)) return [a, b]
+  return CORNERS.flatMap((c, i) => [[a, c, b], [a, c, CORNERS[(i + 1) % 4], b], [a, c, CORNERS[(i + 3) % 4], b]])
+    .filter((path) => path.every((p, i) => i === 0 || !wet(path[i - 1], p)))
+    .sort((p, q) => length(p) - length(q))[0]
+}
+
+/** The way round the pool, or null when the straight line is fine. In and out of the water only at the end of a lane. */
+export function route({ from, to, plaza }: MoveAct): Point[] | null {
+  if (plaza || (from.x === to.x && from.z === to.z)) return null
+  const [a, b] = [inPool(from), inPool(to)]
+  if (a && b) return null
+  if (!a && !b) return wet(from, to) ? overDeck(from, to) : null
+  if (ropeOn(from, to) === null) return null
+  const [swimmer, spot] = a ? [from, to] : [to, from]
+  const path = [swimmer, ...overDeck({ x: swimmer.x, z: swimmer.z < POOL.length / 2 ? ENDS.near : ENDS.far }, spot)]
+  return a ? path : path.reverse()
+}
+
+function walkPath(path: Point[], ratio: number): Pose {
+  const end = path[path.length - 1]
+  if (ratio >= 1) return { ...along(path[path.length - 2], end, 1), ...end }
+  let left = clamp(ratio, 0, 1) * length(path)
+  for (let i = 1; i < path.length; i++) {
+    const leg = distance(path[i - 1], path[i])
+    if (left < leg) return { ...along(path[i - 1], path[i], left / leg), moving: true }
+    left -= leg
+  }
+  return { ...along(path[path.length - 2], end, 1), ...end }
+}
+
 const moveMeters = (act: MoveAct) => {
   const d = detour(act)
-  return d ? d.first + d.arc + d.last : distance(act.from, act.to)
+  return d ? d.first + d.arc + d.last : length(route(act) ?? [act.from, act.to])
 }
 export const moveMs = (act: MoveAct) => (moveMeters(act) / (act.plaza ? PLAZA_SPEED : MOVE_SPEED)) * 1000
 
@@ -127,7 +192,7 @@ export function sample(act: Act, now: number): Pose {
     const round = detour(act)
     if (round) return walkRound(act, round, (now - act.t0) / ms)
     if (act.plaza) return { ...along(act.from, act.to, ms === 0 ? 1 : (now - act.t0) / ms), inWater: false }
-    return along(act.from, act.to, ms === 0 ? 1 : (now - act.t0) / ms)
+    return walkPath(route(act) ?? [act.from, act.to], ms === 0 ? 1 : (now - act.t0) / ms)
   }
   const x = trackX(act.lane, act.track)
   if (act.dive && now < act.t0 + act.enterMs) {
@@ -146,6 +211,27 @@ export function sample(act: Act, now: number): Pose {
   return { x, z, heading: dir > 0 ? 0 : Math.PI, moving: true, inWater: true, entering: false }
 }
 
+const TOUCH = 0.78
+/**
+ * A side turn near a wall: `k` runs from 0 to 1 with the touch halfway. Only for drawing: distances and times stay those of `sample`.
+ * Touch with one hand at arm's length, swing round sideways, push off.
+ */
+export function turnAt(act: Act, now: number): { k: number; z: number; heading: number } | null {
+  if (act.k !== 'swim' || now < act.t0 + act.enterMs) return null
+  const { z, dir } = lapAt(act, now)
+  const reach = clamp(swimSpeed(act) * 0.7, 1, 1.6)
+  const ahead = dir > 0 ? POOL.length - z : z
+  const behind = POOL.length - ahead
+  // Swimming that began at this wall is not a turn.
+  const leaving = behind < reach && distanceAt(act, now) > behind + 0.05
+  if (ahead >= reach && !leaving) return null
+  const k = leaving ? 0.5 + behind / reach / 2 : 0.5 - ahead / reach / 2
+  const farWall = leaving ? dir < 0 : dir > 0
+  const off = reach - (reach - TOUCH) * Math.sin(k * Math.PI)
+  const swing = clamp((k - 0.3) / 0.45, 0, 1)
+  return { k, z: farWall ? POOL.length - off : off, heading: (farWall ? 0 : Math.PI) + swing * swing * (3 - 2 * swing) * Math.PI }
+}
+
 const pointAt = (act: Act, now: number): Point => {
   const { x, z } = sample(act, now)
   return { x, z }
@@ -157,6 +243,9 @@ export function startMove(prev: Act, to: Point, now: number, area: Area = 'pool'
   const from = pointAt(prev, now)
   return area === 'plaza' ? { k: 'move', from, to: clampPlaza(to), t0: now, plaza: true } : { k: 'move', from, to: clampPoint(to), t0: now, ...worn(prev) }
 }
+
+const ashore = (prev: Act, from: Point, now: number): { ashore?: true } =>
+  !inPool(from) || (prev.k === 'swim' && prev.ashore && now < prev.t0 + prev.enterMs) ? { ashore: true } : {}
 
 /** Where the `index`-th person in an area stands on arrival; plaza arrivals see the pool's door beside the fountain. */
 export function spawn(area: Area, index: number, now: number): MoveAct {
@@ -178,7 +267,7 @@ export function startSwim(prev: Act, lane: number, track: number, stroke: Stroke
     return { ...base, z0: z, dir, enterMs: 0 }
   }
   const z0 = clamp(from.z, 0, POOL.length)
-  return { ...base, z0, dir: z0 < POOL.length / 2 ? 1 : -1, enterMs: enterMsFor(distance(from, { x: trackX(lane, track), z: z0 })) }
+  return { ...base, ...ashore(prev, from, now), z0, dir: z0 < POOL.length / 2 ? 1 : -1, enterMs: enterMsFor(distance(from, { x: trackX(lane, track), z: z0 })) }
 }
 
 export function joinSwim(prev: Act, leader: SwimAct, track: number, now: number): SwimAct {
@@ -191,7 +280,7 @@ export function joinSwim(prev: Act, leader: SwimAct, track: number, now: number)
     enterMs = Math.max(enterMsFor(distance(from, meeting)), leader.t0 + leader.enterMs - now)
   }
   const { z, dir } = lapAt(leader, now + enterMs)
-  return { k: 'swim', from, lane: leader.lane, track, stroke: leader.stroke, z0: z, dir, t0: now, enterMs, ...worn(leader, ['board', 'fins']), ...worn(prev, ['snorkel']) }
+  return { k: 'swim', from, lane: leader.lane, track, stroke: leader.stroke, z0: z, dir, t0: now, enterMs, ...ashore(prev, from, now), ...worn(leader, ['board', 'fins']), ...worn(prev, ['snorkel']) }
 }
 
 export function startDive(prev: Act, lane: number, track: number, stroke: Stroke, now: number): SwimAct {

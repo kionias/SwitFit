@@ -1,8 +1,9 @@
 import { useFrame } from '@react-three/fiber'
-import { useLayoutEffect, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { CircleGeometry, type Group, type InstancedMesh, type Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, RingGeometry, SphereGeometry, Vector3 } from 'three'
-import { sample } from '../../shared/motion'
+import { sample, turnAt } from '../../shared/motion'
 import type { Player } from '../../shared/protocol'
+import { streetFor } from '../street'
 import { Avatar, type Parts } from './Avatar'
 import { DECK_Y, TAP_PX } from './kit'
 import { DEPTH } from './Pool'
@@ -33,7 +34,7 @@ type Props = {
   tag: (id: string) => HTMLElement | undefined; onPick?: (id: string) => void
 }
 
-export function Swimmer({ player, now, self, talking, holding, tag, onPick }: Props) {
+export const Swimmer = memo(function Swimmer({ player, now, self, talking, holding, tag, onPick }: Props) {
   const root = useRef<Group>(null)
   const body = useRef<Group>(null)
   const roll = useRef<Group>(null)
@@ -57,9 +58,11 @@ export function Swimmer({ player, now, self, talking, holding, tag, onPick }: Pr
     const { dive } = pose
     const lying = pose.inWater && pose.moving
     // Keep the 1 m body from poking through the walls during turns.
-    const z = pose.inWater ? Math.min(24.4, Math.max(0.6, pose.z)) : pose.z
+    const turn = lying ? turnAt(act, t) : null
+    const z = turn ? turn.z : pose.inWater ? Math.min(24.4, Math.max(0.6, pose.z)) : pose.z
     root.current!.position.set(pose.x, 0, z)
-    if (pose.moving || dive) root.current!.rotation.y = turnTowards(root.current!.rotation.y, pose.heading, k)
+    if (turn) root.current!.rotation.y = turn.heading
+    else if (pose.moving || dive) root.current!.rotation.y = turnTowards(root.current!.rotation.y, pose.heading, k)
 
     const l = lying ? limbs(act.k === 'swim' ? act.stroke : 'breast', seconds, act.board) : null
     const step = pose.moving && !dive ? Math.sin(seconds * 11) * 0.7 : 0
@@ -74,6 +77,12 @@ export function Swimmer({ player, now, self, talking, holding, tag, onPick }: Pr
       const height = dive ? BLOCK_TOP + 0.4 : lying ? 0.02 + l!.lift : pose.inWater ? -0.3 + float : DECK_Y + 0.5 + Math.abs(step) * 0.05
       b.position.y += (height - b.position.y) * k
       b.rotation.x += ((dive ? 1 : lying ? Math.PI / 2 : 0) - b.rotation.x) * k
+    }
+    // Sits up sideways in the middle of a turn, knees in.
+    const tuck = turn ? Math.sin(turn.k * Math.PI) ** 2 : 0
+    if (turn) {
+      b.rotation.x = Math.PI / 2 - tuck * 0.95
+      b.position.y = 0.02 - tuck * 0.16
     }
     roll.current!.rotation.y = turnTowards(roll.current!.rotation.y, l?.roll ?? 0, k)
 
@@ -96,6 +105,16 @@ export function Swimmer({ player, now, self, talking, holding, tag, onPick }: Pr
       legL!.rotation.set(l ? l.legL : -step, 0, l?.kick ?? 0)
       legR!.rotation.set(l ? l.legR : step, 0, -(l?.kick ?? 0))
     }
+    if (turn && !act.board) {
+      // One hand reaches for the wall, then both point the way back.
+      const push = Math.max(0, (turn.k - 0.6) / 0.4)
+      armL!.rotation.set(turn.k < 0.5 ? -2.9 : -1.2 - push * 1.85, 0, 0.1 - push * 0.3)
+      armR!.rotation.set(-0.3 - push * 2.75, 0, -0.5 + push * 0.7)
+    }
+    if (turn) {
+      legL!.rotation.set(-tuck * 1.5, 0, 0)
+      legR!.rotation.set(-tuck * 1.25, 0, 0)
+    }
     const onBack = act.k === 'swim' && act.stroke === 'back'
     // Kicking with the board out front, people look where they are going.
     head!.rotation.x = lying && act.board && !onBack ? -0.85 : dive?.step === 'ready' ? 0.2 : 0
@@ -105,8 +124,8 @@ export function Swimmer({ player, now, self, talking, holding, tag, onPick }: Pr
     for (const fin of [finL, finR]) {
       if (!fin) continue
       fin.visible = !!act.fins
-      // Flat on the deck, pointed with the toes in the water.
-      fin.rotation.x = lying || dive?.step === 'fly' ? 1.35 : 0
+      // Tips just off the deck, pointed with the toes in the water.
+      fin.rotation.x = lying || dive?.step === 'fly' ? 1.35 : -0.16
     }
     if (board) {
       board.visible = !!act.board && !dive
@@ -169,7 +188,8 @@ export function Swimmer({ player, now, self, talking, holding, tag, onPick }: Pr
         <meshBasicMaterial color="#ffffff" transparent depthWrite={false} />
       </mesh>
       <instancedMesh ref={drops} args={[geo.drop, mat.drop, DROPS]} />
-      <group ref={body}><group ref={roll}><Avatar look={player.look} outfit={player.area === 'pool' ? 'swim' : 'street'} parts={parts} /></group></group>
+      <group ref={body}><group ref={roll}>{player.area === 'pool' ? <Avatar look={player.look} outfit="swim" parts={parts} />
+        : <Avatar look={player.look} outfit="street" street={streetFor(player.id, player.look.gender)} parts={parts} />}</group></group>
       <mesh geometry={geo.touch} visible={false} position-y={0.3} onClick={(e) => {
         if (self) return
         e.stopPropagation()
@@ -177,4 +197,4 @@ export function Swimmer({ player, now, self, talking, holding, tag, onPick }: Pr
       }} />
     </group>
   )
-}
+})

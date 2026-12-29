@@ -56,7 +56,7 @@ async function connect(code = room, clientId: string = crypto.randomUUID()) {
   friends.push(f)
   return f
 }
-const LOOK: Look = { gender: 'm', suit: { style: 0, color: '#112233' }, cap: { style: 1, color: '#445566' }, goggles: { style: 2, color: '#778899' } }
+const LOOK: Look = { gender: 'm', suit: { style: 0, color: '#112233' }, cap: { style: 1, color: '#445566' }, goggles: { style: 2, color: '#778899' }, fins: { color: '#c62f9b', tip: '#ffffff' } }
 const joinMsg = (f: Friend, name = '민지'): ClientMsg => ({ t: 'join', name, look: LOOK, clientId: f.clientId })
 /** Joins and walks straight to the pool, where most of these tests happen. */
 async function enter(code = room, clientId?: string) {

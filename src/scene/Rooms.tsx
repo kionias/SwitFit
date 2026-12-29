@@ -3,9 +3,10 @@ import { type RefObject, useLayoutEffect, useMemo, useRef } from 'react'
 import { BackSide, CylinderGeometry, type Group, type InstancedMesh, MeshStandardMaterial, Object3D, RepeatWrapping, SphereGeometry, TorusGeometry } from 'three'
 import type { Look } from '../../shared/protocol'
 import { type Wash, washAt } from '../shower'
-import { Avatar, type Parts } from './Avatar'
+import { Avatar, Fin, type Parts } from './Avatar'
 import { Bench, DECK_Y, box, calm, canvasTexture, chrome, painted, plant } from './kit'
 import { model, part } from './shapes'
+import { textured } from './texture'
 
 const HALF = 4.4
 const HIGH = 3.4
@@ -63,8 +64,9 @@ const mirrorGlass = new MeshStandardMaterial({ color: '#dff4fa', roughness: 0.02
 export function Locker({ look }: { look: Look }) {
   const shapes = useMemo(() => ({
     row: lockers(),
-    wall: new MeshStandardMaterial({ color: '#ffeeda', emissive: '#5a4836', emissiveIntensity: 0.7, roughness: 0.9, side: BackSide }),
-    floor: new MeshStandardMaterial({ map: tiled(3, ['#f0c896', '#ecc08b', '#f4d0a2', '#e8b981'], '#d7a56e'), roughness: 0.55 }),
+    rug: textured(new MeshStandardMaterial({ color: '#5fa9a8', roughness: 1 }), 'felt', 9),
+    wall: new MeshStandardMaterial({ color: '#ffeeda', emissive: '#5a4836', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }),
+    floor: textured(new MeshStandardMaterial({ map: tiled(3, ['#d9b489', '#d2ab7e', '#dfbd95', '#cda476'], '#b98f63'), roughness: 0.6 }), 'plaster', 5),
   }), [])
   const parts = useRef<Parts>({})
   const body = useRef<Group>(null)
@@ -86,7 +88,9 @@ export function Locker({ look }: { look: Look }) {
       <Bench position={[-1.9, DECK_Y, -2.7]} turn={-Math.PI / 2} />
       <Bench position={[1.9, DECK_Y, -2.7]} turn={-Math.PI / 2} />
       <mesh geometry={plant} material={painted} position={[3.7, DECK_Y, -3.6]} castShadow />
-      <mesh position-y={DECK_Y + 0.02} receiveShadow><cylinderGeometry args={[0.95, 1, 0.05, 48]} /><meshStandardMaterial color="#7cc9c8" roughness={0.9} /></mesh>
+      <mesh position-y={DECK_Y + 0.02} receiveShadow><cylinderGeometry args={[0.95, 1, 0.05, 48]} /><primitive object={shapes.rug} attach="material" /></mesh>
+      {/* My fins, standing on their tips to show the top. */}
+      {[-0.62, -0.36].map((x) => <group key={x} position={[x, DECK_Y + 0.56, 0.12]} rotation={[Math.PI / 2 - 0.12, 0, 0]} scale={1.35}><Fin look={look} /></group>)}
       <group ref={body}><Avatar look={look} outfit="swim" parts={parts} /></group>
     </>
   )
@@ -121,7 +125,7 @@ const dummy = new Object3D()
 
 export function Shower({ look, wash }: { look: Look; wash: RefObject<Wash> }) {
   const mats = useMemo(() => ({
-    wall: new MeshStandardMaterial({ map: tiled(5, ['#d6f2f1', '#c5ebeb', '#e4f7f5', '#cdefee'], '#ffffff'), emissive: '#3d5c60', emissiveIntensity: 0.6, roughness: 0.3, side: BackSide }),
+    wall: new MeshStandardMaterial({ map: tiled(5, ['#d6f2f1', '#c5ebeb', '#e4f7f5', '#cdefee'], '#ffffff'), emissive: '#3d5c60', emissiveIntensity: 0.3, roughness: 0.3, side: BackSide }),
     floor: new MeshStandardMaterial({ map: tiled(4, ['#9fd6dc', '#8fcdd6', '#aadde1', '#97d2d9'], '#e8f7f7'), roughness: 0.25 }),
   }), [])
   const parts = useRef<Parts>({})

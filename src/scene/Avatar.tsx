@@ -1,14 +1,15 @@
 import { type RefObject, useEffect, useState } from 'react'
 import {
-  BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute, LatheGeometry, MeshStandardMaterial, type Object3D, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
+  BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, MeshStandardMaterial, type Object3D, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three'
 import type { Look } from '../../shared/protocol'
+import type { Street } from '../street'
 import { box, canvasTexture, painted } from './kit'
 import { model, part } from './shapes'
 import { textured } from './texture'
 
-const SKIN = '#ffcba8'
-const HAIR = ['#2b2020', '#352725', '#241b1c', '#3d2d2a']
+const SKIN = '#ffd4b8'
+const HAIR = ['#241d1d', '#2c2423', '#1d1718', '#322827']
 /** Multiplied with the chosen colour, so it always reads as a darker shade of it. */
 const TRIM = '#8e9dab'
 
@@ -21,9 +22,45 @@ const tube = (r: number, from: number, to: number) => model(
   hoop(r * 1.02, -to + 0.008),
 )
 const sides = [-1, 1]
+const pipe = (points: [number, number, number][], radius: number, steps: number) =>
+  new TubeGeometry(new CatmullRomCurve3(points.map((p) => new Vector3(...p))), steps, radius, 12)
 const HEAD: [number, number, number] = [0.236, 0.212, 0.218]
 
 // Shared by everyone, so thirty friends cost draw calls but only one set of buffers.
+/** Half the width of a short training fin at `z` metres from the ankle. */
+const finEdge = (z: number) => 0.062 + 0.05 * Math.sin(Math.min(1, z / 0.3) * 1.35)
+/** A flat piece of the blade between two lengths; the last one ends in a soft wave. */
+const blade = (from: number, to: number, wavy: boolean) => {
+  const steps = Array.from({ length: 9 }, (_, i) => from + ((to - from) * i) / 8)
+  const end = Array.from({ length: 9 }, (_, i) => new Vector2(finEdge(to) * (1 - i / 4), to + (wavy ? 0.022 * Math.cos(((i / 4 - 1) * Math.PI) / 1) + 0.008 : 0)))
+  const outline = new Shape([...steps.map((z) => new Vector2(finEdge(z), z)), ...end, ...steps.reverse().map((z) => new Vector2(-finEdge(z), z))])
+  return new ExtrudeGeometry(outline, { depth: 0.008, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2 }).rotateX(Math.PI / 2)
+}
+/** The upright rails that stiffen both edges, growing towards the end. */
+const rails = (from: number, to: number) => sides.map((s) => {
+  const rail = new Shape([[from, 0], [to, 0], [to, 0.012 + to * 0.12], [from, 0.012 + from * 0.12]].map(([z, y]) => new Vector2(z, y)))
+  const lean = Math.atan2(finEdge(to) - finEdge(from), to - from)
+  return new ExtrudeGeometry(rail, { depth: 0.008, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2 })
+    .translate(-from, 0, -0.004).rotateY(-Math.PI / 2 + s * lean).translate(s * (finEdge(from) - 0.004), 0, from)
+})
+const fin = {
+  body: model(
+    part(blade(0.02, 0.29, false), '#ffffff', { at: [0, -0.032, 0] }),
+    ...rails(0.05, 0.17).map((g) => part(g, '#ffffff', { at: [0, -0.036, 0] })), ...rails(0.17, 0.29).map((g) => part(g, '#ffffff', { at: [0, -0.036, 0] })),
+    // The pocket over the toes, and the strap behind the heel.
+    part(ball, '#ffffff', { at: [0, -0.012, 0.115], size: [0.07, 0.05, 0.115] }),
+    part(pipe([[-0.064, -0.01, 0.05], [-0.068, 0.012, 0], [-0.045, 0.03, -0.055], [0, 0.036, -0.075], [0.045, 0.03, -0.055], [0.068, 0.012, 0], [0.064, -0.01, 0.05]], 0.011, 32), '#ffffff'),
+  ),
+  tip: model(
+    part(blade(0.29, 0.345, true), '#ffffff', { at: [0, -0.032, 0] }),
+    ...rails(0.29, 0.34).map((g) => part(g, '#ffffff', { at: [0, -0.036, 0] })),
+    part(box(0.052, 0.012, 0.034, 0.005), '#ffffff', { at: [0, 0.032, 0.15], turn: [0.32, 0, 0] }),
+  ),
+}
+export const Fin = ({ look }: { look: Look }) => (
+  <><Cloth shape={fin.body} color={look.fins.color} roughness={0.42} /><Cloth shape={fin.tip} color={look.fins.tip} roughness={0.42} /></>
+)
+
 const geo = {
   head: model(
     part(ball, SKIN, { size: HEAD }),
@@ -38,15 +75,14 @@ const geo = {
   torso: model(part(lathe(PROFILE), SKIN), part(ball, SKIN, { at: [0, 0.165, 0], size: [0.115, 0.06, 0.09] })),
   arm: model(part(new CapsuleGeometry(0.046, 0.2, 6, 14), SKIN, { at: [0, -0.11, 0] }), part(ball, SKIN, { at: [0, -0.265, 0.005], size: [0.05, 0.058, 0.04] })),
   leg: model(part(new CapsuleGeometry(0.06, 0.2, 6, 14), SKIN, { at: [0, -0.13, 0] }), part(ball, SKIN, { at: [0, -0.29, 0.035], size: [0.057, 0.042, 0.092] })),
-  fin: model(
-    part(ball, '#ffffff', { at: [0, 0, 0.03], size: [0.075, 0.055, 0.115] }),
-    part(box(0.17, 0.022, 0.3, 0.01), '#ffffff', { at: [0, -0.018, 0.25] }),
-    ...[-0.078, 0, 0.078].map((x) => part(box(0.016, 0.036, 0.32, 0.007), TRIM, { at: [x, -0.014, 0.23] })),
-  ),
+  /** A swimmer's front snorkel: up the middle of the face, over the forehead, and back over the head. */
   snorkel: model(
-    part(new TubeGeometry(new CatmullRomCurve3([[-0.02, -0.085, 0.235], [-0.12, -0.1, 0.225], [-0.215, -0.06, 0.13], [-0.262, 0.05, 0.03], [-0.262, 0.2, -0.08], [-0.255, 0.33, -0.2]].map(([x, y, z]) => new Vector3(x, y, z))), 30, 0.02, 10), '#ffffff'),
-    part(new TubeGeometry(new CatmullRomCurve3([[-0.259, 0.28, -0.152], [-0.255, 0.33, -0.2]].map(([x, y, z]) => new Vector3(x, y, z))), 4, 0.027, 10), '#ff6a4d'),
+    part(pipe([[0, -0.085, 0.225], [0, -0.115, 0.27], [0, -0.07, 0.31], [0, 0.04, 0.318], [0, 0.15, 0.285], [0, 0.25, 0.2], [0, 0.32, 0.08], [0, 0.37, -0.08], [0, 0.41, -0.22]], 0.021, 48), '#ffffff'),
+    part(pipe([[0, 0.395, -0.165], [0, 0.41, -0.22]], 0.028, 4), '#ff6a4d'),
+    // Mouthpiece, forehead rest, and the strap holding it.
     part(ball, TRIM, { at: [0, -0.085, 0.222], size: [0.05, 0.024, 0.026] }),
+    part(box(0.12, 0.05, 0.05, 0.02), TRIM, { at: [0, 0.145, 0.235], turn: [-0.75, 0, 0] }),
+    part(new TorusGeometry(1, 0.045, 8, 48), TRIM, { at: [0, 0.1, 0], turn: [Math.PI / 2 + 0.12, 0, 0], size: [0.232, 0.215, 0.25] }),
   ),
   board: model(part(box(0.34, 0.46, 0.055, 0.026), '#ffc93c'), part(box(0.35, 0.07, 0.058, 0.026), '#ff7d6b', { at: [0, 0.1, 0] })),
 }
@@ -59,9 +95,13 @@ const garment = {
   ),
   full: model(part(lathe(PROFILE.slice(0, 7), 0.01), '#ffffff'), part(ball, '#ffffff', { at: [0, 0.16, 0], size: [0.125, 0.058, 0.098] }), hoop(0.064, 0.212)),
 }
-const hoodie = model(
+const loose = () => [
   part(lathe([[0, -0.2], [0.15, -0.2], [0.182, -0.15], [0.186, -0.05], [0.17, 0.06], [0.15, 0.13], [0.105, 0.185], [0.07, 0.2]], 0.004), '#ffffff'),
   part(ball, '#ffffff', { at: [0, 0.14, 0], size: [0.158, 0.07, 0.128] }),
+]
+const band = (r: number, y: number, thick: number, hex: string) => part(new TorusGeometry(r, thick, 8, 30), hex, { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })
+const hoodie = model(
+  ...loose(),
   part(new TorusGeometry(0.108, 0.04, 12, 28), '#f1f1f1', { at: [0, 0.19, -0.025], turn: [Math.PI / 2 - 0.35, 0, 0] }),
   part(new TorusGeometry(0.168, 0.02, 10, 30), '#d9d9d9', { at: [0, -0.185, 0], turn: [Math.PI / 2, 0, 0] }),
   part(box(0.17, 0.085, 0.03, 0.014), '#e4e4e4', { at: [0, -0.085, 0.178], turn: [-0.02, 0, 0] }),
@@ -71,9 +111,28 @@ const sleeve = model(
   part(new CapsuleGeometry(0.07, 0.13, 8, 18), '#ffffff', { at: [0, -0.1, 0] }),
   part(new TorusGeometry(0.05, 0.017, 8, 20), '#d9d9d9', { at: [0, -0.205, 0], turn: [Math.PI / 2, 0, 0] }),
 )
+const STRIPE = '#5b6b7a'
+const tops = {
+  hoodie,
+  tee: model(...loose(), band(0.082, 0.193, 0.014, '#e0e0e0'), part(ball, '#ffffff', { at: [0, 0.0, 0.176], size: [0.05, 0.05, 0.012] })),
+  stripes: model(...loose(), band(0.082, 0.193, 0.018, STRIPE), ...[[0.183, -0.14], [0.188, -0.06], [0.177, 0.02], [0.161, 0.095]].map(([r, y]) => band(r, y, 0.0085, STRIPE))),
+}
+const sleeves = {
+  hoodie: sleeve,
+  tee: model(part(new CylinderGeometry(0.066, 0.084, 0.13, 18, 1), '#ffffff', { at: [0, -0.045, 0] }), band(0.082, -0.108, 0.008, '#e0e0e0')),
+  stripes: model(part(new CapsuleGeometry(0.066, 0.13, 8, 18), '#ffffff', { at: [0, -0.1, 0] }), ...[-0.05, -0.105, -0.16].map((y) => band(0.066, y, 0.0075, STRIPE))),
+}
 const trousers = model(
   part(new CylinderGeometry(0.083, 0.094, 0.27, 20, 1), '#ffffff', { at: [0, -0.12, 0] }),
   part(new TorusGeometry(0.089, 0.011, 8, 22), '#dcdcdc', { at: [0, -0.25, 0], turn: [Math.PI / 2, 0, 0] }),
+)
+const shorts = model(
+  part(new CylinderGeometry(0.084, 0.098, 0.16, 20, 1), '#ffffff', { at: [0, -0.065, 0] }),
+  part(new TorusGeometry(0.095, 0.009, 8, 22), '#dcdcdc', { at: [0, -0.142, 0], turn: [Math.PI / 2, 0, 0] }),
+)
+const skirt = model(
+  part(new CylinderGeometry(0.15, 0.225, 0.2, 14, 1), '#ffffff', { at: [0, -0.245, 0] }),
+  part(new TorusGeometry(0.224, 0.009, 8, 28), '#dcdcdc', { at: [0, -0.343, 0], turn: [Math.PI / 2, 0, 0] }),
 )
 const shoe = model(
   part(ball, '#ffffff', { at: [0, -0.292, 0.04], size: [0.07, 0.05, 0.11] }),
@@ -132,19 +191,23 @@ function strand(i: number, a: number, b: number, from: number, to: number, width
 const scalp = (down: number) => part(new SphereGeometry(1.02, 30, 18, 0, Math.PI * 2, 0, down), HAIR[2], { size: HEAD, turn: [-0.5, 0, 0] })
 const fan = (n: number, from: number, to: number, make: (a: number, i: number) => BufferGeometry) =>
   Array.from({ length: n }, (_, i) => make(from + ((to - from) * i) / (n - 1), i))
+/** Closes the small gap where all strands start. */
+const crown = part(ball, HAIR[0], { at: [0, HEAD[1] * 1.0, 0], size: [0.05, 0.02, 0.05] })
 const hair = {
   // Short sides, a side parting, and a fringe swept away from it.
   m: model(
     scalp(1.75),
-    ...fan(17, 0.95, Math.PI * 2 - 0.95, (a, i) => strand(i, a, a + 0.12, 0.12, Math.abs(a - Math.PI) > 1.5 ? 1.5 : 1.95 + (i % 2) * 0.09, 0.05, 0.06)),
-    ...fan(5, 0.25, 1.05, (a, i) => strand(i, a - 0.1, a + 0.32, 0.2, 1.02 + i * 0.1, 0.045, 0.12)),
-    ...fan(7, 0.1, -1.1, (a, i) => strand(i + 1, a + 0.25, a - 0.3, 0.2, 0.94 + i * 0.09, 0.045, 0.14)),
+    crown,
+    ...fan(29, 0.95, Math.PI * 2 - 0.95, (a, i) => strand(i, a, a + 0.12 + (i % 3) * 0.05, 0.12, Math.abs(a - Math.PI) > 1.5 ? 1.5 + (i % 2) * 0.08 : 1.92 + (i % 3) * 0.09, 0.034, 0.05 + (i % 3) * 0.025)),
+    ...fan(8, 0.22, 1.05, (a, i) => strand(i, a - 0.1, a + 0.32, 0.18, 1.0 + i * 0.065, 0.034, 0.1 + (i % 2) * 0.05)),
+    ...fan(11, 0.12, -1.1, (a, i) => strand(i + 1, a + 0.25, a - 0.3, 0.18, 0.92 + i * 0.058, 0.034, 0.12 + (i % 2) * 0.05)),
   ),
   // A full straight fringe, chin-length sides, and a high ponytail.
   f: model(
     scalp(1.95),
-    ...fan(20, 1.0, Math.PI * 2 - 1.0, (a, i) => strand(i, a, a, 0.1, 2.15 + (i % 3) * 0.05, 0.05, 0.05)),
-    ...fan(9, -0.72, 0.72, (a, i) => strand(i, a * 0.75, a, 0.15, 1.2 + (i % 2) * 0.03, 0.036, 0.07)),
+    crown,
+    ...fan(36, 1.0, Math.PI * 2 - 1.0, (a, i) => strand(i, a, a + ((i % 3) - 1) * 0.03, 0.1, 2.12 + (i % 4) * 0.045, 0.032, 0.045 + (i % 3) * 0.018)),
+    ...fan(15, -0.74, 0.74, (a, i) => strand(i, a * 0.75, a, 0.15, 1.19 + (i % 3) * 0.022, 0.025, 0.06 + (i % 2) * 0.02)),
     ...sides.map((s, i) => strand(i, s * 0.8, s * 0.98, 0.3, 2.1, 0.042, 0.1)),
     ...fan(6, -0.55, 0.55, (x, i) => part(ball, HAIR[i % 4], { at: [x * 0.13, 0.03 - (i % 2) * 0.03, -0.31 - Math.cos(x * 2.4) * 0.03], size: [0.035, 0.16, 0.04], turn: [0.3, 0, x * 0.35] })),
     part(new TorusGeometry(0.045, 0.02, 10, 18), '#ff7d6b', { at: [0, 0.13, -0.225], turn: [0.7, 0, 0] }),
@@ -294,30 +357,30 @@ const foam = {
 
 const mat = {
   // Smooth vinyl that glows a little, like light passing through skin.
-  skin: new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, emissive: '#ff8a66', emissiveIntensity: 0.07 }),
-  hair: new MeshStandardMaterial({ vertexColors: true, roughness: 0.34 }),
+  skin: textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.46, emissive: '#ff8a66', emissiveIntensity: 0.06 }), 'skin', 1),
+  hair: textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), 'hair', 70),
   lens: new MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.5 }),
   foam: new MeshStandardMaterial({ color: '#ffffff', emissive: '#8aa0aa', emissiveIntensity: 0.35, roughness: 0.35 }),
 }
 
 export type Part = 'armL' | 'armR' | 'legL' | 'legR' | 'head' | 'board' | 'finL' | 'finR' | 'snorkel' | 'hairFoam' | 'bodyFoam'
 export type Parts = Partial<Record<Part, Object3D | null>>
-export type Outfit = 'street' | 'swim' | 'shower'
 
 type ClothProps = { shape: BufferGeometry; color: string; roughness?: number }
 const Cloth = ({ shape, color, roughness = 0.5 }: ClothProps) => (
   <mesh geometry={shape} castShadow><meshStandardMaterial vertexColors color={color} roughness={roughness} /></mesh>
 )
-const Knit = ({ shape, color }: ClothProps) => {
-  const [material] = useState(() => textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 'knit', 26))
+const Fabric = ({ shape, color, weave = 'knit' }: ClothProps & { weave?: 'knit' | 'cord' }) => {
+  const [material] = useState(() => textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), weave, weave === 'knit' ? 36 : 30))
   useEffect(() => () => material.dispose(), [material])
   material.color.set(color)
   return <mesh geometry={shape} material={material} castShadow />
 }
 
+type AvatarProps = { look: Look; parts: RefObject<Parts> } & ({ outfit: 'swim' | 'shower'; street?: undefined } | { outfit: 'street'; street: Street })
+
 /** A friend standing at the origin with feet at -0.5; `parts` lets the owner move the limbs. */
-export function Avatar({ look, outfit, parts }: { look: Look; outfit: Outfit; parts: RefObject<Parts> }) {
-  const street = outfit === 'street'
+export function Avatar({ look, outfit, parts, street }: AvatarProps) {
   const suit = SUITS[look.gender][look.suit.style]
   const set = (key: Part) => (o: Object3D | null) => { parts.current[key] = o }
   const limb = (key: 'armL' | 'armR' | 'legL' | 'legR') => {
@@ -327,11 +390,11 @@ export function Avatar({ look, outfit, parts }: { look: Look; outfit: Outfit; pa
     return (
       <mesh key={key} ref={set(key)} geometry={arm ? geo.arm : geo.leg} material={mat.skin} castShadow
         position={[side * (arm ? 0.142 : 0.075), arm ? 0.14 : -0.15, 0]}>
-        {!street ? tubeOf && <Cloth shape={tubeOf} color={look.suit.color} /> : arm ? <Knit shape={sleeve} color={look.cap.color} /> : (
-          <><Cloth shape={trousers} color={look.suit.color} roughness={0.9} /><mesh geometry={shoe} material={painted} castShadow /></>
+        {!street ? tubeOf && <Cloth shape={tubeOf} color={look.suit.color} /> : arm ? <Fabric shape={sleeves[street.top]} color={street.topColor} /> : (
+          <>{street.bottom !== 'skirt' && <Fabric weave="cord" shape={street.bottom === 'shorts' ? shorts : trousers} color={street.bottomColor} />}<mesh geometry={shoe} material={painted} castShadow /></>
         )}
         {!arm && outfit === 'swim' && (
-          <group ref={set(side > 0 ? 'finL' : 'finR')} position-y={-0.285} visible={false}><Cloth shape={geo.fin} color={look.goggles.color} roughness={0.4} /></group>
+          <group ref={set(side > 0 ? 'finL' : 'finR')} position-y={-0.285} visible={false}><Fin look={look} /></group>
         )}
       </mesh>
     )
@@ -340,7 +403,7 @@ export function Avatar({ look, outfit, parts }: { look: Look; outfit: Outfit; pa
   return (
     <>
       <mesh geometry={geo.torso} material={mat.skin} castShadow />
-      {street ? <><Knit shape={hoodie} color={look.cap.color} /><Cloth shape={garment.lower} color={look.suit.color} roughness={0.9} /></>
+      {street ? <><Fabric shape={tops[street.top]} color={street.topColor} /><Fabric weave="cord" shape={street.bottom === 'skirt' ? skirt : garment.lower} color={street.bottomColor} /></>
         : <Cloth shape={garment[suit.body]} color={look.suit.color} />}
       {limb('armL')}{limb('armR')}{limb('legL')}{limb('legR')}
       <group position-y={0.44} scale={1.24} ref={set('head')}>

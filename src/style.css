@@ -1,7 +1,7 @@
 :root { color: #21424f; font-family: Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-size: 16px; line-height: 1.5; word-break: keep-all; }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { overflow: hidden; background: linear-gradient(#8fbdd8 0%, #aed3e4 50%, #dcebec 100%); }
+body { overflow: hidden; background: #a6cadb; }
 h1 { margin: 0 0 8px; font-size: 1.6rem; line-height: 1.25; }
 p { margin: 0; }
 .scene { position: fixed !important; inset: 0; touch-action: none; }
@@ -37,26 +37,29 @@ h2 { margin: 0; font-size: 1.15rem; }
 .choices label:has(:checked) { background: #1b5f8c; color: #fff; }
 .choices label:has(:focus-visible) { outline: 3px solid #1b5f8c; outline-offset: 2px; }
 .choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.dressing { position: fixed; z-index: 11; right: 24px; top: 50%; width: 340px; max-height: calc(100% - 150px); overflow: auto; padding: 20px; border-radius: 24px; background: #fffdf9; box-shadow: 0 12px 40px rgb(60 70 70 / 0.2); transform: translateY(-50%); }
-.dressing h2 { margin-bottom: 12px; }
-.tabs { display: flex; gap: 4px; padding: 4px; border-radius: 26px; background: #e2f0f2; }
-.tabs button { flex: 1; padding: 0 8px; background: none; }
-.tabs button[aria-pressed='true'] { background: #1b5f8c; }
-.free-color { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; font-weight: 600; cursor: pointer; }
-.free-color input { width: 96px; height: 44px; padding: 3px; border: 2px solid #b9ccd0; border-radius: 12px; background: #fff; cursor: pointer; }
-.washing { display: flex; gap: 6px; }
-.washing button { flex: 1; min-height: 44px; padding: 0 6px; border-radius: 14px; background: #e2f0f2; font-size: 0.9rem; }
-.washing button[aria-pressed='true'] { background: #1b5f8c; }
-.dressing[data-small] { width: 270px; padding: 16px; }
-.dressing[data-small] h2 { margin-bottom: 8px; font-size: 1.05rem; }
-.next { display: flex; gap: 8px; margin-top: 16px; }
-.next button:not(.accent) { background: #e2f0f2; }
-.next .accent { flex: 1; }
+.dressing { position: fixed; z-index: 11; right: 20px; top: 50%; width: 288px; max-height: calc(100% - 140px); overflow: auto; padding: 14px; border: 3px solid #ffd9cd; border-radius: 22px; background: #fffaf4; font-size: 0.82rem; box-shadow: 0 8px 24px rgb(60 70 70 / 0.16); transform: translateY(-50%); }
+.dressing h2 { margin-bottom: 8px; font-size: 0.95rem; text-align: center; }
+.dressing button, .dressing .choices label { min-height: 32px; padding: 0 10px; border-radius: 16px; background: #ffe9e1; color: #7a3426; font-size: 0.8rem; font-weight: 700; }
+.dressing button:disabled { background: #f3eeea; color: #857872; }
+.dressing button[aria-pressed='true'], .dressing .choices label:has(:checked) { background: #c8432f; color: #fff; }
+.dressing fieldset { margin-top: 10px; }
+.dressing legend { margin-bottom: 4px; font-size: 0.78rem; }
+.tabs, .washing, .next { display: flex; justify-content: center; gap: 6px; }
+.tabs { gap: 4px; }
+.dressing .tabs button { padding: 0 6px; font-size: 0.74rem; }
+.dressing .choices { justify-content: center; gap: 6px; }
+.dressing .choices label { flex: none; }
+.dressing .swatches { grid-template-columns: repeat(8, 22px); justify-content: center; gap: 6px; }
+.dressing .swatches label { min-height: 22px; }
+.dressing .swatches label:has(:checked) { box-shadow: inset 0 0 0 2px #fffaf4, 0 0 0 2px #7a3426; }
+.free-color { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-weight: 600; cursor: pointer; }
+.free-color input { width: 44px; height: 30px; padding: 2px; border: 2px solid #ffd9cd; border-radius: 12px; background: #fff; cursor: pointer; }
+.dressing .help { text-align: center; font-size: 0.78rem; }
+.next { margin-top: 12px; }
+.dressing .next .accent { background: #1b5f8c; color: #fff; }
 .where { color: #55707a; font-size: 0.9rem; }
 @media (orientation: portrait) {
-  .dressing { right: 0; left: 0; top: auto; bottom: 0; width: 100%; max-height: 52%; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; transform: none; }
-  .dressing fieldset { margin-top: 12px; }
-  .dressing[data-small] { width: auto; }
+  .dressing { right: 0; left: 0; top: auto; bottom: max(14px, env(safe-area-inset-bottom)); width: min(300px, calc(100% - 24px)); max-height: 48%; margin: 0 auto; transform: none; }
 }
 
 .hud { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 10px; pointer-events: none;

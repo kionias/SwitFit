@@ -18,7 +18,7 @@ export function loadProfile(): { name: string; look: Omit<Look, 'gender'> & { ge
   }
   return {
     name: typeof saved?.name === 'string' ? cleanName(saved.name) : '',
-    look: parseLook(saved?.look) ?? { gender: null, suit: fresh(), cap: fresh(), goggles: fresh() },
+    look: parseLook(saved?.look) ?? { gender: null, suit: fresh(), cap: fresh(), goggles: fresh(), fins: { color: fresh().color, tip: '#43505c' } },
   }
 }
 

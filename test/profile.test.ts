@@ -16,6 +16,6 @@ test('a profile from before outfits keeps the name and asks for the gender', () 
 
 test('a saved outfit comes back unchanged', () => {
   const item = { style: 2, color: '#abcdef' }
-  const look = { gender: 'f', suit: item, cap: item, goggles: item }
+  const look = { gender: 'f', suit: item, cap: item, goggles: item, fins: { color: '#c62f9b', tip: '#ffffff' } }
   expect(load({ name: '민지', look })).toEqual({ name: '민지', look })
 })

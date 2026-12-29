@@ -1,19 +1,19 @@
-import { type Act, POOL, type Point, SPEED, type Stroke, inPool, trackX } from '../shared/motion'
+import { type Act, type Point, SPEED, type Stroke, moveMs, ropeOn, route, trackX } from '../shared/motion'
 
 export const STROKE_NAMES: Record<Stroke, string> = { free: '자유형', back: '배영', breast: '평영', fly: '접영' }
 export const WARN_MS = 6000
-export const ORDER_MS = 120_000
+const ORDER_MS = 120_000
+export const PRAISE_MS = 6000
 
-/** True for going over a rope in the water. Getting in from the deck to a lane is not held against anyone. */
-export function crossesLanes(act: Act): boolean {
-  if (act.k === 'swim' && (act.dive || act.enterMs === 0 || !inPool(act.from))) return false
-  const { from } = act
-  const to = act.k === 'swim' ? { x: trackX(act.lane, act.track), z: act.z0 } : act.to
-  return [-5, -2.5, 0, 2.5, 5].some((rope) => {
-    if ((from.x - rope) * (to.x - rope) >= 0) return false
-    const z = from.z + ((to.z - from.z) * (rope - from.x)) / (to.x - from.x)
-    return z >= 0 && z <= POOL.length
-  })
+/** When this act takes someone over a rope in the water, or null. Getting in from the deck is not held against anyone. */
+export function crossedAt(act: Act): number | null {
+  if (act.k === 'swim') {
+    if (act.dive || act.ashore) return null
+    const k = ropeOn(act.from, { x: trackX(act.lane, act.track), z: act.z0 })
+    return k === null ? null : act.t0 + k * act.enterMs
+  }
+  const k = act.plaza || route(act) ? null : ropeOn(act.from, act.to)
+  return k === null ? null : act.t0 + k * moveMs(act)
 }
 
 /** Round the deck and back; the coach pauses at every corner of this path. */
@@ -43,9 +43,7 @@ export function coachAt(now: number): Point & { heading: number; moving: boolean
 
 export type Order = { slot: number; stroke: Stroke; board: boolean; meters: number }
 
-/** Chosen from the clock, so friends get the same order without asking the server. */
-export function orderAt(now: number): Order {
-  const slot = Math.floor(now / ORDER_MS)
+export function orderFor(slot: number): Order {
   const random = (salt: number) => {
     let h = Math.imul(slot ^ (salt * 0x9e3779b1), 0x85ebca6b)
     h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
@@ -54,6 +52,18 @@ export function orderAt(now: number): Order {
   const strokes = Object.keys(SPEED) as Stroke[]
   const board = random(2) < 0.3
   return { slot, stroke: strokes[Math.floor(random(1) * strokes.length)], board, meters: board ? 50 : [50, 75, 100][Math.floor(random(3) * 3)] }
+}
+
+/** My order and how much of it is done; the coach waits with the next one until this is finished and praised. */
+export type Training = { order: Order; meters: number; doneAt: number | null }
+
+export function train(last: Training | null, act: Act, meters: number, now: number): Training {
+  // Orders come from the clock, so friends who start together get the same one.
+  const t = last && (last.doneAt === null || now < last.doneAt + PRAISE_MS) ? last
+    : { order: orderFor(Math.max(Math.floor(now / ORDER_MS), last ? last.order.slot + 1 : 0)), meters: 0, doneAt: null }
+  if (t.doneAt !== null || act.k !== 'swim' || act.stroke !== t.order.stroke || !!act.board !== t.order.board) return t
+  const sum = t.meters + meters
+  return { ...t, meters: sum, doneAt: sum >= t.order.meters ? now : null }
 }
 
 export const orderText = (o: Order) => `${STROKE_NAMES[o.stroke]}${o.board ? ' 발차기' : ''} ${o.meters}m`

@@ -22,7 +22,7 @@ const last = () => FakeSocket.all.at(-1)!
 const stand: Act = { k: 'move', from: { x: 0, z: 0 }, to: { x: 0, z: 0 }, t0: 0 }
 const swim: SwimAct = { k: 'swim', from: { x: 0, z: 0 }, lane: 3, track: 2, stroke: 'back', z0: 0, dir: 1, t0: 5, enterMs: 0 }
 const item = { style: 0, color: '#112233' }
-const LOOK: Look = { gender: 'f', suit: item, cap: item, goggles: item }
+const LOOK: Look = { gender: 'f', suit: item, cap: item, goggles: item, fins: { color: '#c62f9b', tip: '#ffffff' } }
 const BALL: Ball = { from: { x: 1, z: 1 }, to: { x: 1, z: 1 }, t0: 0 }
 const person = (id: string, act: Act = stand, area: Area = 'plaza'): Player => ({ id, name: id, look: LOOK, area, act })
 

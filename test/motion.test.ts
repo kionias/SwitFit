@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
-  type Act, type MoveAct, type SwimAct,
-  BLOCK_Z, FOUNTAIN_R, PLAZA_R, ballAt, clampPoint, distanceAt, inPool, joinSwim, sample, spawn, startDive, startMove, startSwim, throwBall, trackX, withGear,
+  type Act, type MoveAct, type Point, type SwimAct,
+  BLOCK_Z, FOUNTAIN_R, PLAZA_R, ballAt, clampPoint, distanceAt, inPool, joinSwim, moveMs, sample, spawn, startDive, startMove, startSwim, throwBall, trackX, turnAt, withGear,
 } from '../shared/motion'
 
 const swim = (over: Partial<SwimAct> = {}): SwimAct => ({
@@ -136,7 +136,7 @@ describe('kickboard', () => {
 describe('fins and snorkel', () => {
   test('fins make every stroke faster', () => {
     for (const stroke of ['free', 'back', 'breast', 'fly'] as const) {
-      expect(distanceAt(swim({ stroke, fins: true }), 11_000)).toBeGreaterThan(distanceAt(swim({ stroke }), 11_000) * 1.25)
+      expect(distanceAt(swim({ stroke, fins: true }), 11_000)).toBeGreaterThan(distanceAt(swim({ stroke }), 11_000) * 1.7)
     }
     expect(distanceAt(swim({ board: true, fins: true }), 11_000)).toBeGreaterThan(distanceAt(swim({ board: true }), 11_000))
   })
@@ -239,4 +239,58 @@ test('all thirty tracks are distinct and inside the pool', () => {
   const xs = Array.from({ length: 30 }, (_, i) => trackX(Math.floor(i / 5), i % 5))
   expect(new Set(xs).size).toBe(30)
   expect(xs.every((x) => inPool({ x, z: 1 }))).toBe(true)
+})
+
+describe('walking round the pool', () => {
+  const walk = (from: Point, to: Point) => startMove({ k: 'move', from, to: from, t0: 0 }, to, 0)
+  const trail = (act: MoveAct) => Array.from({ length: 201 }, (_, i) => sample(act, (moveMs(act) * i) / 200))
+  test('people on the deck stay out of the water', () => {
+    const spots = [{ x: -9.5, z: 8 }, { x: 5, z: -3 }, { x: 10, z: 12 }, { x: -2, z: 28 }, { x: 9, z: 27 }]
+    for (const from of spots) for (const to of spots) {
+      const path = trail(walk(from, to))
+      expect(path.some((p) => p.inWater)).toBe(false)
+      expect(path.at(-1)).toMatchObject({ ...to, moving: false })
+      path.forEach((p, i) => i && expect(Math.hypot(p.x - path[i - 1].x, p.z - path[i - 1].z)).toBeLessThan(0.3))
+    }
+  })
+  test('climbs out at the end of the lane instead of going over ropes', () => {
+    const path = trail(walk({ x: 1, z: 6 }, { x: 10, z: 12 }))
+    expect(path.filter((p) => p.inWater).every((p) => Math.abs(p.x - 1) < 0.01)).toBe(true)
+    expect(path.at(-1)).toMatchObject({ x: 10, z: 12 })
+  })
+  test('goes straight when nothing is in the way', () => {
+    expect(moveMs(walk({ x: -9, z: 2 }, { x: -9, z: 12 }))).toBeCloseTo(5000)
+    expect(moveMs(walk({ x: -6, z: 10 }, { x: -9, z: 10 }))).toBeCloseTo(1500)
+  })
+})
+
+describe('the side turn', () => {
+  const act = swim({ stroke: 'free' })
+  const steps = Array.from({ length: 4000 }, (_, i) => 1000 + i * 10)
+  test('happens at both walls and nowhere else', () => {
+    for (const t of steps) {
+      const { z } = sample(act, t)
+      const turn = turnAt(act, t)
+      if (z > 2 && z < 23) expect(turn).toBeNull()
+      if (z > 24.5) expect(turn!.k).toBeGreaterThan(0.2)
+    }
+    expect(steps.some((t) => t > 4000 && sample(act, t).z < 0.2 && turnAt(act, t)!.k > 0.45)).toBe(true)
+  })
+  test('keeps the head off the wall and flows into the swim before and after', () => {
+    let last: number | null = null
+    for (const t of steps) {
+      const z = turnAt(act, t)?.z ?? sample(act, t).z
+      if (t > 4000) expect(Math.min(z, 25 - z)).toBeGreaterThan(0.75)
+      if (last !== null) expect(Math.abs(z - last)).toBeLessThan(0.06)
+      last = z
+    }
+  })
+  test('faces the wall first and the way back at the end', () => {
+    const turns = steps.filter((t) => t < 25_000).map((t) => turnAt(act, t)).filter((t) => t !== null)
+    expect(turns[0].heading).toBeCloseTo(0)
+    expect(turns.at(-1)!.heading).toBeCloseTo(Math.PI)
+  })
+  test('someone who just started at the wall does not finish a turn they never began', () => {
+    expect(turnAt(act, act.t0 + act.enterMs + 100)).toBeNull()
+  })
 })

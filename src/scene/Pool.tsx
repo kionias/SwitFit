@@ -1,5 +1,5 @@
 import { type ThreeEvent, useFrame } from '@react-three/fiber'
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import {
   type BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry,
   type InstancedMesh, MeshStandardMaterial, Object3D, Path, RepeatWrapping, SRGBColorSpace, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
@@ -189,7 +189,7 @@ const hide = (m: MeshStandardMaterial, hidden: boolean) => { m.colorWrite = m.de
 
 type Props = { onLane?: (lane: number, at: Point) => void; onFloor?: (p: Point) => void; onBlock?: (lane: number) => void; onBoard?: () => void }
 
-export function Pool({ onLane, onFloor, onBlock, onBoard }: Props) {
+export const Pool = memo(function Pool({ onLane, onFloor, onBlock, onBoard }: Props) {
   const side = useMemo(() => arcade(DECK.maxZ - DECK.minZ + 1.2, 7), [])
   const end = useMemo(() => arcade(DECK.halfWidth * 2 + 1.2, 5), [])
   const p = useMemo(props, [])
@@ -284,7 +284,7 @@ export function Pool({ onLane, onFloor, onBlock, onBoard }: Props) {
       ))}
     </>
   )
-}
+})
 
 const BOARD_RACKS = [[-10.9, 3.2], [10.6, 6]]
 const COPING_SIDE = box(0.44, 0.12, 25.8, 0.05)

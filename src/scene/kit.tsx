@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber'
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import {
-  Box3, type BufferAttribute, CanvasTexture, CylinderGeometry, type Group, IcosahedronGeometry, MeshStandardMaterial, Ray, SRGBColorSpace, SphereGeometry, TorusGeometry, Vector3,
+  Box3, type BufferAttribute, CanvasTexture, ConeGeometry, CylinderGeometry, type Group, IcosahedronGeometry, MeshStandardMaterial, Ray, SRGBColorSpace, SphereGeometry, TorusGeometry, Vector3,
 } from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -21,7 +21,7 @@ export const chrome = new MeshStandardMaterial({ color: '#dfe9ee', roughness: 0.
 /** Painted like `painted`, but with the surface of a handmade miniature. */
 export const wood = textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }), 'wood', 2)
 export const plaster = textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 'plaster', 7)
-const felt = textured(new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'felt', 6)
+const felt = textured(new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'felt', 7)
 const meadow = textured(new MeshStandardMaterial({ color: '#9cc386', roughness: 1 }), 'lawn', 2.2)
 
 const benchWood = model(
@@ -55,8 +55,8 @@ export const plant = model(
   }),
 )
 /** A ball pushed in and out like hand-shaped wool. */
-function clump(radius: number, seed: number) {
-  const g = new IcosahedronGeometry(radius, 5)
+function clump(radius: number, seed: number, detail = 5) {
+  const g = new IcosahedronGeometry(radius, detail)
   const p = g.attributes.position as BufferAttribute
   for (let i = 0; i < p.count; i++) {
     const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => (v / radius) * 3.1 + seed)
@@ -67,17 +67,38 @@ function clump(radius: number, seed: number) {
   smooth.computeVertexNormals()
   return smooth
 }
+/** Tufts of wool all over a shape: `at(i)` gives each centre and size. */
+const tufts = (n: number, colors: string[], at: (i: number) => [number, number, number, number]) => {
+  const shapes = [0, 1, 2, 3].map((seed) => clump(1, 11 + seed, 3))
+  return Array.from({ length: n }, (_, i) => {
+    const [x, y, z, size] = at(i)
+    return part(shapes[i % 4], colors[i % colors.length], { at: [x, y, z], size: [size, size * 0.8, size], turn: [i, i * 2.3, 0] })
+  })
+}
+const around = (n: number, x: number, y: number, z: number, r: number) => (i: number): [number, number, number, number] => {
+  const h = 1 - (2 * (i + 0.5)) / n
+  const flat = Math.sqrt(1 - h * h)
+  return [x + Math.sin(i * 2.39996) * flat * r, y + h * r * 0.92, z + Math.cos(i * 2.39996) * flat * r, r * 0.36]
+}
+const GREENS = ['#6fa96a', '#7fb877', '#639c61', '#8dc383']
 const roundTree = model(
-  part(new CylinderGeometry(0.17, 0.27, 1.8, 14), '#8f5f42', { at: [0, 0.9, 0] }),
-  part(clump(1.25, 1), '#6fae69', { at: [0, 2.6, 0] }),
-  part(clump(0.85, 2), '#86c07a', { at: [0.85, 2.2, 0.3] }),
-  part(clump(0.8, 3), '#5f9f63', { at: [-0.8, 2.15, -0.2] }),
-  part(clump(0.75, 4), '#98cf88', { at: [0.1, 3.5, 0.2] }),
+  part(new CylinderGeometry(0.17, 0.27, 1.8, 14), '#8a5a40', { at: [0, 0.9, 0] }),
+  part(clump(1.15, 1), GREENS[2], { at: [0, 2.6, 0] }),
+  ...tufts(46, GREENS, around(46, 0, 2.6, 0, 1.12)),
+  ...tufts(22, GREENS, around(22, 0.85, 2.15, 0.3, 0.68)),
+  ...tufts(22, GREENS, around(22, -0.8, 2.1, -0.2, 0.64)),
+  ...tufts(20, GREENS, around(20, 0.1, 3.5, 0.15, 0.6)),
 )
 const firTree = model(
-  part(new CylinderGeometry(0.2, 0.26, 0.9, 14), '#7a4c35', { at: [0, 0.45, 0] }),
-  ...[[1.35, 1.35, '#3f8a5c'], [1.1, 2.15, '#479565'], [0.82, 2.9, '#3f8a5c'], [0.52, 3.6, '#52a371']].map(([r, y, c], i) =>
-    part(clump(1, 5 + i), c as string, { at: [0, y as number, 0], size: [r as number, (r as number) * 0.72, r as number] })),
+  part(new CylinderGeometry(0.22, 0.28, 0.9, 14), '#6d4230', { at: [0, 0.4, 0] }),
+  part(new ConeGeometry(1.15, 3.6, 20), '#2f6b48', { at: [0, 2.5, 0] }),
+  // Four skirts of branches, each wider and drooping over the one below.
+  ...tufts(118, ['#2f7350', '#3b8259', '#286647', '#458d63'], (i) => {
+    const t = i / 118
+    const layer = (t * 4) % 1
+    const r = (1.42 - t * 1.22) * (1.08 - layer * 0.42)
+    return [Math.sin(i * 2.39996) * r, 0.95 + t * 3.45, Math.cos(i * 2.39996) * r, 0.4 - t * 0.2]
+  }),
 )
 
 /** Draws on a canvas once and turns it into a colour texture. */

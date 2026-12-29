@@ -10,7 +10,7 @@ export const SAYINGS: readonly string[] = [
 ]
 
 export type Item = { style: number; color: string }
-export type Look = { gender: 'm' | 'f'; suit: Item; cap: Item; goggles: Item }
+export type Look = { gender: 'm' | 'f'; suit: Item; cap: Item; goggles: Item; fins: { color: string; tip: string } }
 export type Player = { id: string; name: string; look: Look; area: Area; act: Act }
 export type ClientMsg =
   | { t: 'join'; name: string; look: Look; clientId: string }
@@ -47,13 +47,14 @@ export const cleanName = (raw: string) =>
 const isIndex = (v: unknown, size: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < size
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
+const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v)
 const parseItem = (v: any): Item | null =>
-  isIndex(v?.style, STYLES) && typeof v.color === 'string' && /^#[0-9a-f]{6}$/.test(v.color) ? { style: v.style, color: v.color } : null
+  isIndex(v?.style, STYLES) && isColor(v.color) ? { style: v.style, color: v.color } : null
 
 export function parseLook(v: any): Look | null {
   const [suit, cap, goggles] = [parseItem(v?.suit), parseItem(v?.cap), parseItem(v?.goggles)]
-  if ((v?.gender !== 'm' && v?.gender !== 'f') || !suit || !cap || !goggles) return null
-  return { gender: v.gender, suit, cap, goggles }
+  if ((v?.gender !== 'm' && v?.gender !== 'f') || !suit || !cap || !goggles || !isColor(v.fins?.color) || !isColor(v.fins.tip)) return null
+  return { gender: v.gender, suit, cap, goggles, fins: { color: v.fins.color, tip: v.fins.tip } }
 }
 
 export function parseClientMsg(raw: unknown): ClientMsg | null {

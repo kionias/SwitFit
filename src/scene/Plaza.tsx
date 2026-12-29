@@ -1,9 +1,10 @@
 import { type ThreeEvent, useFrame } from '@react-three/fiber'
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import { ConeGeometry, CylinderGeometry, type InstancedMesh, LatheGeometry, type Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector2 } from 'three'
 import { FOUNTAIN_R, PLAZA_R, POOL_DOOR, type Point } from '../../shared/motion'
 import { DECK_Y, Landscape, Occluder, Sign, TAP_PX, Bench, box, calm, canvasTexture, painted, plant, plaster } from './kit'
 import { model, part } from './shapes'
+import { textured } from './texture'
 
 const EDGE = PLAZA_R + 1.2
 /** Add a gym or yoga studio by giving it an `onClick` that walks to its door, like the pool. */
@@ -16,9 +17,9 @@ const DOORS = [0, ...SOON.map((b) => b.angle)]
 const paving = () => canvasTexture(1024, 1024, (g) => {
   const mid = 512
   const m = mid / EDGE
-  g.fillStyle = '#e6cfb1'
+  g.fillStyle = '#cbbca8'
   g.fillRect(0, 0, 1024, 1024)
-  const tones = ['#f6e3ca', '#f1dabd', '#fbebd6', '#eed4b4']
+  const tones = ['#e6dbcb', '#ddd0bd', '#ece3d6', '#d8c9b4']
   for (let ring = 0; ring < 13; ring++) {
     const r = (FOUNTAIN_R + ring) * m
     const stones = Math.round((2 * Math.PI * r) / (1.25 * m))
@@ -152,9 +153,19 @@ function smallHouse(wall: string, roof: string) {
 const lamp = model(
   part(new CylinderGeometry(0.16, 0.2, 0.18, 16), '#3f6b78', { at: [0, 0.09, 0] }),
   part(new CylinderGeometry(0.05, 0.07, 2.6, 12), '#3f6b78', { at: [0, 1.4, 0] }),
-  part(new SphereGeometry(0.26, 20, 16), '#fff1c4', { at: [0, 2.85, 0] }),
-  part(new ConeGeometry(0.34, 0.2, 20), '#3f6b78', { at: [0, 3.13, 0] }),
+  part(new CylinderGeometry(0.2, 0.14, 0.05, 6), '#3f6b78', { at: [0, 2.68, 0] }),
+  ...[0, 1, 2, 3, 4, 5].map((i) => part(new CylinderGeometry(0.014, 0.014, 0.42, 5), '#3f6b78', { at: [Math.sin((i * Math.PI) / 3) * 0.2, 2.9, Math.cos((i * Math.PI) / 3) * 0.2], turn: [Math.cos((i * Math.PI) / 3) * 0.16, 0, -Math.sin((i * Math.PI) / 3) * 0.16] })),
+  part(new ConeGeometry(0.36, 0.22, 24), '#3f6b78', { at: [0, 3.2, 0] }),
+  part(new SphereGeometry(0.05, 12, 10), '#3f6b78', { at: [0, 3.33, 0] }),
 )
+
+const glow = () => canvasTexture(128, 128, (g) => {
+  const light = g.createRadialGradient(64, 64, 4, 64, 64, 64)
+  light.addColorStop(0, 'rgba(255,214,130,0.9)')
+  light.addColorStop(1, 'rgba(255,214,130,0)')
+  g.fillStyle = light
+  g.fillRect(0, 0, 128, 128)
+})
 
 const ring = (r: number, angles: number[]) => angles.map((a) => ({ x: Math.sin(a) * r, z: Math.cos(a) * r, a }))
 const BENCHES = ring(8.8, [0.66, -0.66, 2.0, -2.0])
@@ -184,8 +195,9 @@ function Beacon() {
 
 type Props = { onFloor?: (p: Point) => void; onSoon?: (name: string) => void }
 
-export function Plaza({ onFloor, onSoon }: Props) {
-  const map = useMemo(paving, [])
+export const Plaza = memo(function Plaza({ onFloor, onSoon }: Props) {
+  const stone = useMemo(() => textured(new MeshStandardMaterial({ map: paving(), roughness: 0.82 }), 'plaster', 5), [])
+  const halo = useMemo(glow, [])
   const house = useMemo(poolHouse, [])
   const hall = useMemo(entrance, [])
   const small = useMemo(() => SOON.map((b) => smallHouse(b.wall, b.roof)), [])
@@ -197,7 +209,7 @@ export function Plaza({ onFloor, onSoon }: Props) {
     <>
       <Landscape level={DECK_Y - 0.06} trees={TREES} />
       <group onClick={tap((e) => onFloor?.({ x: e.point.x, z: e.point.z }))}>
-        <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y} receiveShadow><circleGeometry args={[EDGE, 72]} /><meshStandardMaterial map={map} roughness={0.75} /></mesh>
+        <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y} receiveShadow><circleGeometry args={[EDGE, 72]} /><primitive object={stone} attach="material" /></mesh>
         <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y} receiveShadow><torusGeometry args={[EDGE, 0.14, 10, 90]} /><meshStandardMaterial color="#fffaf2" roughness={0.6} /></mesh>
       </group>
       <Fountain />
@@ -221,8 +233,14 @@ export function Plaza({ onFloor, onSoon }: Props) {
         </Occluder>
       ))}
       {BENCHES.map(({ x, z, a }) => <Bench key={a} position={[x, DECK_Y, z]} turn={a + Math.PI / 2} />)}
-      {LAMPS.map(({ x, z, a }) => <mesh key={a} geometry={lamp} material={painted} position={[x, DECK_Y, z]} castShadow />)}
+      {LAMPS.map(({ x, z, a }) => (
+        <group key={a} position={[x, DECK_Y, z]}>
+          <mesh geometry={lamp} material={painted} castShadow />
+          <mesh position-y={2.9}><cylinderGeometry args={[0.205, 0.145, 0.38, 6]} /><meshBasicMaterial color="#ffe3a6" /></mesh>
+          <sprite position-y={2.92} scale={1.5}><spriteMaterial map={halo} transparent depthWrite={false} opacity={0.55} /></sprite>
+        </group>
+      ))}
       {PLANTS.map(({ x, z, a }) => <mesh key={a} geometry={plant} material={painted} position={[x, DECK_Y, z]} scale={1.2} castShadow receiveShadow />)}
     </>
   )
-}
+})
