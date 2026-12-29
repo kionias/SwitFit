@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest'
 import { moveMs, startMove, startUse, SPOTS, spawn, type HallArea } from '../shared/motion'
 import { COUNT } from '../shared/protocol'
 import { EXERCISES, MUSCLES } from '../src/exercises'
-import { type Lesson, PRAISE_MS, goalMs, goalOf, newLesson, study } from '../src/lesson'
+import { type Lesson, goalMs, goalOf, newLesson, study } from '../src/lesson'
+import { PRAISE_MS } from '../src/staff'
 import { YOGA } from '../src/yoga'
 
 const START = 1_900_000_000_000

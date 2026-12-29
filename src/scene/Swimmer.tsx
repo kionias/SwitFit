@@ -1,14 +1,14 @@
 import { useFrame } from '@react-three/fiber'
 import { memo, useLayoutEffect, useRef } from 'react'
-import { CircleGeometry, type Group, type InstancedMesh, type Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, RingGeometry, SphereGeometry, Vector3 } from 'three'
-import { type MoveAct, isHall, moveMs, sample, turnAt } from '../../shared/motion'
+import { CircleGeometry, type Group, type InstancedMesh, type Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, RingGeometry, SphereGeometry, type Vector3 } from 'three'
+import { type MoveAct, inUse, isHall, moveMs, sample, turnAt } from '../../shared/motion'
 import { type Outfit, PLAIN_BOTTOM, type Player } from '../../shared/protocol'
 import { EXERCISES, exerciseAt } from '../exercises'
 import { faceFor, streetFor } from '../street'
 import { yogaAt } from '../yoga'
 import { Avatar, LIMB_NAMES, type Parts, strike } from './Avatar'
-import { type Frame, HEAD_Y, STAND_Y, flex, frame, locate, mix } from './figure'
-import { DECK_Y, TAP_PX } from './kit'
+import { type Frame, HEAD_Y, STAND_Y, flex, frame, locate, mix, turnTowards } from './figure'
+import { DECK_Y, TAP_PX, pin } from './kit'
 import { DEPTH } from './Pool'
 import { limbs } from './strokes'
 
@@ -35,9 +35,7 @@ const SEATED_Y = DECK_Y + 0.69
 const STANDING = frame({})
 const SETTLE_MS = 700
 
-const spot = new Vector3()
 const dummy = new Object3D()
-const turnTowards = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k
 
 type Props = {
   player: Player; now: () => number; self: boolean; talking: boolean; holding: boolean
@@ -64,6 +62,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     const t = now()
     const { act } = player
     const pose = sample(act, t)
+    const use = inUse(act)
     const seconds = t / 1000
     const k = placed.current ? 1 - Math.exp(-dt * 12) : 1
     placed.current = true
@@ -75,14 +74,14 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     const z = turn ? turn.z : pose.inWater ? Math.min(24.4, Math.max(0.6, pose.z)) : pose.z
     root.current!.position.set(pose.x, 0, z)
     if (turn) root.current!.rotation.y = turn.heading
-    else if (pose.moving || dive || (act.k === 'move' && act.use !== undefined)) root.current!.rotation.y = turnTowards(root.current!.rotation.y, pose.heading, k)
+    else if (pose.moving || dive || use !== undefined) root.current!.rotation.y = turnTowards(root.current!.rotation.y, pose.heading, k)
 
     const l = lying ? limbs(act.k === 'swim' ? act.stroke : 'breast', seconds, act.board) : null
     const step = pose.moving && !dive ? Math.sin(seconds * 11) * 0.7 : 0
     const float = pose.inWater ? Math.sin(seconds * 1.8) * 0.03 : 0
     const b = body.current!
     const { armL, armR, legL, legR, head, board, finL, finR, snorkel, joints } = parts.current
-    const there = act.k === 'move' && act.use !== undefined && !pose.moving
+    const there = act.k === 'move' && use !== undefined && !pose.moving
     const seated = there && !!act.plaza
     const training = there && !act.plaza
     if (!training) {
@@ -157,10 +156,10 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
       if (doing.current?.act !== act) doing.current = { act, from: doing.current?.now ?? STANDING, at: b.position.clone(), now: STANDING }
       const d = doing.current
       const gym = act.room === 'gym'
-      const goal = gym ? exerciseAt(act.use!, seconds) : yogaAt(act.use!, seconds)
+      const goal = gym ? exerciseAt(use, seconds) : yogaAt(use, seconds)
       const since = Math.min(1, Math.max(0, (t - act.t0 - moveMs(act)) / SETTLE_MS))
       const f = d.now = since < 1 ? mix(d.from, goal, since * since * (3 - 2 * since)) : goal
-      const { place } = locate(f, gym ? EXERCISES[act.use!].at : 'mat')
+      const { place } = locate(f, gym ? EXERCISES[use].at : 'mat')
       strike(parts.current, f)
       place.y += DECK_Y + (gym ? 0 : 0.024)
       b.position.copy(since < 1 ? place.lerp(d.at, 1 - since) : place)
@@ -184,17 +183,16 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
       }
     }
 
-    const label = tag(player.id)
-    if (label) {
-      spot.set(pose.x, b.position.y + (lying ? 0.45 : training ? 0.95 : holding ? 1.35 : 0.8), z).project(camera)
-      label.style.visibility = spot.z < 1 ? 'visible' : 'hidden'
-      label.style.transform = `translate(${((spot.x + 1) / 2) * size.width}px, ${((1 - spot.y) / 2) * size.height}px) translate(-50%, -100%)`
-    }
+    pin(tag(player.id), pose.x, b.position.y + (lying ? 0.45 : training ? 0.95 : holding ? 1.35 : 0.8), z, camera, size)
 
     // Water does not show cast shadows, so only people on the deck pay for one.
     if (shadowed.current === pose.inWater) {
       shadowed.current = !pose.inWater
-      b.traverse((o) => { o.castShadow = !pose.inWater })
+      b.traverse((o) => {
+        // Clothes that never cast one must not start to after a swim.
+        o.userData.casts ??= o.castShadow
+        o.castShadow = o.userData.casts && !pose.inWater
+      })
     }
     // On the pool floor while in the water, right under the feet on the deck.
     const under = shade.current!
@@ -227,7 +225,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     }
   })
 
-  const using = player.area === 'gym' && player.act.k === 'move' && player.act.use !== undefined ? EXERCISES[player.act.use].muscles : undefined
+  const machine = player.area === 'gym' ? inUse(player.act) : undefined
   const face = faceFor(player.id)
   return (
     <group ref={root} rotation-y={player.area === 'plaza' ? -0.35 : hall ? 0.3 : 2.5 /* face the camera until the first step */}>
@@ -237,7 +235,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
       </mesh>
       <instancedMesh ref={drops} args={[geo.drop, mat.drop, DROPS]} />
       <group ref={body}><group ref={roll}>{player.area === 'pool' ? <Avatar look={player.look} face={face} outfit="swim" parts={parts} />
-        : hall ? <Avatar look={player.look} face={face} outfit={hall} active={player.wear?.[hall] ?? PLAIN} parts={parts} muscles={using} mine={self} />
+        : hall ? <Avatar look={player.look} face={face} outfit={hall} active={player.wear?.[hall] ?? PLAIN} parts={parts} muscles={machine === undefined ? undefined : EXERCISES[machine].muscles} mine={self} />
         : <Avatar look={player.look} face={face} outfit="street" street={streetFor(player.id, player.look.gender)} parts={parts} />}</group></group>
       <mesh geometry={geo.touch} visible={false} position-y={0.3} onClick={(e) => {
         if (self) return

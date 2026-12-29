@@ -1,15 +1,8 @@
-import { type RefObject, useEffect, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useState } from 'react'
 import type { HallArea } from '../shared/motion'
 import { type Look, NO_BAND, type Outfit } from '../shared/protocol'
 import { PRESETS } from './colors'
 import { type Part, type Wash, scrub, toggleWater, washAt } from './shower'
-
-type Wearable = 'suit' | 'cap' | 'goggles'
-const TABS: [Wearable | 'fins', string][] = [['suit', '🩱 수영복'], ['cap', '🌼 수모'], ['goggles', '🥽 수경'], ['fins', '🦶 오리발']]
-const STYLES: Record<Look['gender'], Record<Wearable, string[]>> = {
-  m: { suit: ['사각', '5부', '전신'], cap: ['기본', '줄무늬', '꽃무늬'], goggles: ['둥근', '레이싱', '마스크'] },
-  f: { suit: ['원피스', '반신', '긴소매'], cap: ['기본', '줄무늬', '꽃무늬'], goggles: ['둥근', '레이싱', '마스크'] },
-}
 
 function ColorField({ label, name, value, onChange }: { label: string; name: string; value: string; onChange: (hex: string) => void }) {
   return (
@@ -27,64 +20,60 @@ function ColorField({ label, name, value, onChange }: { label: string; name: str
   )
 }
 
-type LockerProps = { look: Look; onChange: (l: Look) => void; onDone: () => void; onBack: () => void }
-
-export function LockerPanel({ look, onChange, onDone, onBack }: LockerProps) {
-  const [tab, setTab] = useState<Wearable | 'fins'>('suit')
-  const label = TABS.find(([t]) => t === tab)![1].split(' ')[1]
-  const change = (patch: object) => onChange({ ...look, [tab]: { ...look[tab], ...patch } })
+type Tab<K> = [key: K, name: string, styles?: string[]]
+type Worn = { style?: number; color: string }
+type DresserProps<K extends string> = {
+  title: string; tabs: Tab<K>[]; worn: Record<K, Worn>; onChange: (key: K, patch: Partial<Worn>) => void
+  more?: (tab: K) => ReactNode; onDone: () => void; onBack: () => void
+}
+/** Shapes and colours for one thing to wear at a time. */
+function Dresser<K extends string>({ title, tabs, worn, onChange, more, onDone, onBack }: DresserProps<K>) {
+  const [tab, setTab] = useState(tabs[0][0])
+  const [, text, styles] = tabs.find(([t]) => t === tab)!
+  const label = text.split(' ')[1]
+  const { style, color } = worn[tab]
   return (
-    <section className="dressing" aria-label="탈의실">
-      <h2>탈의실</h2>
+    <section className="dressing" aria-label={title}>
+      <h2>{title}</h2>
       <div className="tabs" role="group" aria-label="고를 물건">
-        {TABS.map(([t, text]) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{text}</button>)}
+        {tabs.map(([t, name]) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{name}</button>)}
       </div>
-      {tab !== 'fins' && (
+      {styles && (
         <fieldset>
           <legend>{label} 모양</legend>
           <div className="choices">
-            {STYLES[look.gender][tab].map((text, i) => (
-              <label key={text}><input type="radio" name={`${tab}-style`} checked={look[tab].style === i} onChange={() => change({ style: i })} />{text}</label>
+            {styles.map((name, i) => (
+              <label key={name}><input type="radio" name={`${tab}-style`} checked={style === i} onChange={() => onChange(tab, { style: i })} />{name}</label>
             ))}
           </div>
         </fieldset>
       )}
-      <ColorField label={`${label} 색상`} name={`${tab}-color`} value={look[tab].color} onChange={(color) => change({ color })} />
-      {tab === 'fins' && <ColorField label="오리발 끝단 색상" name="fins-tip" value={look.fins.tip} onChange={(tip) => change({ tip })} />}
+      {!(tab === 'band' && style === NO_BAND) && <ColorField label={`${label} 색상`} name={`${tab}-color`} value={color} onChange={(hex) => onChange(tab, { color: hex })} />}
+      {more?.(tab)}
       <div className="next"><button onClick={onBack}>← 광장</button><button className="accent" onClick={onDone}>다 골랐어요 →</button></div>
     </section>
   )
 }
 
-const HALL_TABS: Record<HallArea, [keyof Outfit, string, string[]][]> = {
-  gym: [['top', '👕 옷', ['민소매', '반팔', '후드']], ['bottom', '🩳 바지', ['반바지', '조거', '레깅스']], ['feet', '👟 신발', ['러닝화', '하이탑', '단화']], ['band', '🎀 머리띠', ['얇은', '넓은', '리본', '없음']]],
-  yoga: [['top', '🧘 옷', ['민소매', '반팔', '랩 긴소매']], ['bottom', '👖 바지', ['레깅스', '와이드', '하렘']], ['feet', '🧦 양말', ['발목', '긴', '발가락']], ['band', '🎀 머리띠', ['얇은', '넓은', '리본', '없음']]],
-}
+type Leave = { onDone: () => void; onBack: () => void }
+const SUITS: Record<Look['gender'], string[]> = { m: ['사각', '5부', '전신'], f: ['원피스', '반신', '긴소매'] }
 
-export function HallLockerPanel({ hall, outfit, onChange, onDone, onBack }: { hall: HallArea; outfit: Outfit; onChange: (o: Outfit) => void; onDone: () => void; onBack: () => void }) {
-  const [tab, setTab] = useState<keyof Outfit>('top')
-  const [, text, styles] = HALL_TABS[hall].find(([t]) => t === tab)!
-  const label = text.split(' ')[1]
-  const change = (patch: Partial<Outfit['top']>) => onChange({ ...outfit, [tab]: { ...outfit[tab], ...patch } })
-  const place = hall === 'gym' ? '헬스장' : '요가원'
+export function LockerPanel({ look, onChange, ...leave }: { look: Look; onChange: (l: Look) => void } & Leave) {
   return (
-    <section className="dressing" aria-label={`${place} 탈의실`}>
-      <h2>{place} 탈의실</h2>
-      <div className="tabs" role="group" aria-label="고를 물건">
-        {HALL_TABS[hall].map(([t, name]) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{name}</button>)}
-      </div>
-      <fieldset>
-        <legend>{label} 모양</legend>
-        <div className="choices">
-          {styles.map((name, i) => (
-            <label key={name}><input type="radio" name={`${tab}-style`} checked={outfit[tab].style === i} onChange={() => change({ style: i })} />{name}</label>
-          ))}
-        </div>
-      </fieldset>
-      {!(tab === 'band' && outfit.band.style === NO_BAND) && <ColorField label={`${label} 색상`} name={`${tab}-color`} value={outfit[tab].color} onChange={(color) => change({ color })} />}
-      <div className="next"><button onClick={onBack}>← 광장</button><button className="accent" onClick={onDone}>다 골랐어요 →</button></div>
-    </section>
+    <Dresser title="탈의실" worn={look} {...leave} onChange={(key, patch) => onChange({ ...look, [key]: { ...look[key], ...patch } })}
+      tabs={[['suit', '🩱 수영복', SUITS[look.gender]], ['cap', '🌼 수모', ['기본', '줄무늬', '꽃무늬']], ['goggles', '🥽 수경', ['둥근', '레이싱', '마스크']], ['fins', '🦶 오리발']]}
+      more={(tab) => tab === 'fins' && <ColorField label="오리발 끝단 색상" name="fins-tip" value={look.fins.tip} onChange={(tip) => onChange({ ...look, fins: { ...look.fins, tip } })} />} />
   )
+}
+
+const BANDS: Tab<'band'> = ['band', '🎀 머리띠', ['얇은', '넓은', '리본', '없음']]
+const HALL_TABS: Record<HallArea, Tab<keyof Outfit>[]> = {
+  gym: [['top', '👕 옷', ['민소매', '반팔', '후드']], ['bottom', '🩳 바지', ['반바지', '조거', '레깅스']], ['feet', '👟 신발', ['러닝화', '하이탑', '단화']], BANDS],
+  yoga: [['top', '🧘 옷', ['민소매', '반팔', '랩 긴소매']], ['bottom', '👖 바지', ['레깅스', '와이드', '하렘']], ['feet', '🧦 양말', ['발목', '긴', '발가락']], BANDS],
+}
+
+export function HallLockerPanel({ hall, outfit, onChange, ...leave }: { hall: HallArea; outfit: Outfit; onChange: (o: Outfit) => void } & Leave) {
+  return <Dresser title={`${hall === 'gym' ? '헬스장' : '요가원'} 탈의실`} tabs={HALL_TABS[hall]} worn={outfit} {...leave} onChange={(key, patch) => onChange({ ...outfit, [key]: { ...outfit[key], ...patch } })} />
 }
 
 export function ShowerPanel({ wash, onWater, onDone, onBack }: { wash: RefObject<Wash>; onWater: (on: boolean) => void; onDone: () => void; onBack: () => void }) {

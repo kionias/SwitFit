@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Act, type Area, DOORS, LANES, POOL, type Point, REACH, SEATS, type Stroke, ballAt, isHall, moveMs, sample } from '../shared/motion'
+import { type Act, type Area, DOORS, LANES, POOL, type Point, REACH, SEATS, type Stroke, ballAt, inUse, isHall, moveMs, sample } from '../shared/motion'
 import { COUNT, type ErrorCode, type Player } from '../shared/protocol'
 import { HallLockerPanel, LockerPanel, ShowerPanel } from './Dressing'
 import { Hud } from './Hud'
@@ -215,12 +215,12 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   const teaching = lessonDone ? `${asked} 완료! 잘했어요 👏` : `${me ? `${me.name}님, ` : ''}${asked} 해 볼까요?`
   useEffect(() => { if (asked) sound.speak(lessonDone ? '잘했어요!' : `${asked}, 해 볼까요?`) }, [asked, lessonDone, sound])
   const use = useCallback((n: number) => conn?.send({ t: 'use', n }), [conn])
-  const seat = area === 'plaza' && act?.k === 'move' ? act.use : undefined
+  const seat = area === 'plaza' && act ? inUse(act) : undefined
   /** The free seat closest to where I tapped, or to me. */
   const sit = (near?: Point) => {
     if (!conn || !me) return
     const p = near ?? sample(me.act, conn.now())
-    const taken = [...state!.players.values()].flatMap((f) => (f.id !== me.id && f.area === 'plaza' && f.act.k === 'move' && f.act.use !== undefined ? [f.act.use] : []))
+    const taken = [...state!.players.values()].filter((f) => f.id !== me.id && f.area === 'plaza').map((f) => inUse(f.act))
     const far = (n: number) => Math.hypot(SEATS[n].x - p.x, SEATS[n].z - p.z)
     const [n] = SEATS.map((_, i) => i).filter((i) => !taken.includes(i)).sort((a, b) => far(a) - far(b))
     if (n === undefined) setNotice('빈자리가 없어요. 친구가 일어나면 앉을 수 있어요.')
@@ -234,7 +234,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   const spoken = area === 'pool' ? orderText(order) : ''
   useEffect(() => { if (spoken) sound.speak(`${spoken.replace(/m$/, '미터')} 갈게요!`) }, [spoken, order.slot, sound])
 
-  if (state?.status === 'full' || state?.status === 'replaced') {
+  if (over) {
     return (
       <main className="card">
         <h1>{state.status === 'full' ? '수영장이 가득 찼어요' : '다른 창에서 들어갔어요'}</h1>
@@ -247,8 +247,11 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
     <>
       {conn && <Scene room={state ?? undefined} now={conn.now} area={area} look={look} wash={wash} warned={warned} order={hall ? teaching : coaching} outfits={outfits} goal={goal}
         onLane={(lane, at) => (holding ? conn.send({ t: 'throw', to: at }) : swim(lane))} onFloor={aim} onPick={(id) => {
-          const p = state?.players.get(id)
-          if (holding && p) conn.send({ t: 'throw', to: { x: sample(p.act, conn.now()).x, z: sample(p.act, conn.now()).z } })
+          const p = holding && state?.players.get(id)
+          if (p) {
+            const { x, z } = sample(p.act, conn.now())
+            conn.send({ t: 'throw', to: { x, z } })
+          }
           else setPicked(id)
         }}
         onBlock={dive} onBoard={() => conn.send({ t: 'gear', gear: 'board', on: !act?.board })} onBall={fetchBall} onUse={use} onSit={sit} />}

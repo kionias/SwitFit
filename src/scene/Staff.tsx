@@ -1,11 +1,12 @@
 import { useFrame } from '@react-three/fiber'
 import { memo, useRef } from 'react'
-import { CylinderGeometry, type Group, SphereGeometry, TorusGeometry, Vector3 } from 'three'
+import { CylinderGeometry, type Group, SphereGeometry, TorusGeometry } from 'three'
 import { sample } from '../../shared/motion'
 import type { Look, Player } from '../../shared/protocol'
 import { coachAt } from '../staff'
 import { Avatar, type Parts } from './Avatar'
-import { DECK_Y, box, painted } from './kit'
+import { turnTowards } from './figure'
+import { DECK_Y, box, painted, pin } from './kit'
 import { model, part } from './shapes'
 
 export const GUARD_AT = { x: 9.7, z: 12.5 }
@@ -28,7 +29,6 @@ const visor = model(
   part(new CylinderGeometry(0.2, 0.2, 0.018, 28, 1, false, -Math.PI / 2, Math.PI), '#ffffff', { at: [0, 0.1, 0.16], turn: [0.16, 0, 0], size: [1, 1, 0.95] }),
 )
 
-const spot = new Vector3()
 type Props = { players: ReadonlyMap<string, Player>; now: () => number; warned: string | null; tag: (id: string) => HTMLElement | undefined }
 
 /** The lifeguard on the tall chair and the coach walking the deck; both only exist on this screen. */
@@ -39,17 +39,10 @@ export const Staff = memo(function Staff({ players, now, warned, tag }: Props) {
   const coachParts = useRef<Parts>({})
   useFrame(({ camera, size }, dt) => {
     const t = now() / 1000
-    const place = (id: string, x: number, y: number, z: number) => {
-      const label = tag(id)
-      if (!label) return
-      spot.set(x, y, z).project(camera)
-      label.style.visibility = spot.z < 1 ? 'visible' : 'hidden'
-      label.style.transform = `translate(${((spot.x + 1) / 2) * size.width}px, ${((1 - spot.y) / 2) * size.height}px) translate(-50%, -100%)`
-    }
-    place('guard', GUARD_AT.x, DECK_Y + 3.2, GUARD_AT.z)
+    pin(tag('guard'), GUARD_AT.x, DECK_Y + 3.2, GUARD_AT.z, camera, size)
     const c = coachParts.current
     const walk = coachAt(now())
-    place('coach', walk.x, DECK_Y + 1.5, walk.z)
+    pin(tag('coach'), walk.x, DECK_Y + 1.5, walk.z, camera, size)
 
     const g = guardParts.current
     const seen = warned ? players.get(warned) : undefined
@@ -65,8 +58,7 @@ export const Staff = memo(function Staff({ players, now, warned, tag }: Props) {
     const step = walk.moving ? Math.sin(t * 8) * 0.55 : 0
     const body = coach.current!
     body.position.set(walk.x, DECK_Y + 0.5 + Math.abs(step) * 0.04, walk.z)
-    const turn = walk.heading - body.rotation.y
-    body.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 7))
+    body.rotation.y = turnTowards(body.rotation.y, walk.heading, 1 - Math.exp(-dt * 7))
     c.legL!.rotation.x = -step
     c.legR!.rotation.x = step
     c.head!.rotation.set(0.1, Math.sin(t * 0.6) * 0.45, 0)

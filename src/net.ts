@@ -1,4 +1,4 @@
-import { type Act, type Ball, GEAR, type HallArea } from '../shared/motion'
+import { type Act, type Ball, GEAR, type HallArea, inUse } from '../shared/motion'
 import type { ClientMsg, ErrorCode, Look, Outfit, Player, ServerMsg } from '../shared/protocol'
 
 export type RoomState = {
@@ -71,11 +71,19 @@ export function connectRoom(opts: {
         set({ status: 'open', selfId: m.id, players: new Map(m.players.map((p) => [p.id, p.id === m.id && resume ? { ...p, area: resume.area } : p])), ball: m.ball, error: null })
         syncClock()
         for (const [area, outfit] of wear) send({ t: 'wear', area, outfit })
-        if (resume && resume.area !== 'plaza') send({ t: 'go', area: resume.area })
-        for (const gear of GEAR) if (resume?.act[gear]) send({ t: 'gear', gear, on: true })
-        if (resume?.act.k === 'swim') send({ t: 'swim', lane: resume.act.lane, stroke: resume.act.stroke })
-        if (resume?.act.k === 'move' && resume.act.use !== undefined) send({ t: 'use', n: resume.act.use })
-        unanswered = resume ? Number(resume.act.k === 'move' && resume.act.use !== undefined) + Number(resume.area !== 'plaza') + GEAR.filter((g) => resume!.act[g]).length + Number(resume.act.k === 'swim') : 0
+        unanswered = 0
+        if (resume) {
+          const { area, act } = resume
+          const n = inUse(act)
+          const back: ClientMsg[] = [
+            ...(area !== 'plaza' ? [{ t: 'go', area } as const] : []),
+            ...GEAR.filter((g) => act[g]).map((gear) => ({ t: 'gear', gear, on: true }) as const),
+            ...(act.k === 'swim' ? [{ t: 'swim', lane: act.lane, stroke: act.stroke } as const] : []),
+            ...(n !== undefined ? [{ t: 'use', n } as const] : []),
+          ]
+          back.forEach(send)
+          unanswered = back.length
+        }
         break
       case 'joined':
         set({ players: withPlayer(m.player) })

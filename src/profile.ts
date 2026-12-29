@@ -6,18 +6,30 @@ const KEY = 'swim-pool.profile'
 const OUTFITS_KEY = 'swim-pool.outfits'
 const ID_KEY = 'swim-pool.client'
 
+/** What this browser kept, or null when storage is blocked or damaged. */
+export function read(key: string): any {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null')
+  } catch {
+    return null
+  }
+}
+/** In private mode or with full storage everything still works, it just is not kept. */
+export function write(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Only convenience is lost.
+  }
+}
+
 export type Profile = { name: string; look: Look }
 
 const fresh = () => ({ style: 0, color: PRESETS[Math.floor(Math.random() * 6)].hex })
 
 /** The gender is null until chosen on the first visit. */
 export function loadProfile(): { name: string; look: Omit<Look, 'gender'> & { gender: Look['gender'] | null } } {
-  let saved: any = null
-  try {
-    saved = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-  } catch {
-    // Blocked or damaged storage: start fresh.
-  }
+  const saved = read(KEY)
   return {
     name: typeof saved?.name === 'string' ? cleanName(saved.name) : '',
     look: parseLook(saved?.look) ?? { gender: null, suit: fresh(), cap: fresh(), goggles: fresh(), fins: { color: fresh().color, tip: '#43505c' } },
@@ -25,33 +37,20 @@ export function loadProfile(): { name: string; look: Omit<Look, 'gender'> & { ge
 }
 
 export function saveProfile(p: Profile) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(p))
-  } catch {
-    // Only convenience is lost.
-  }
+  write(KEY, p)
 }
 
-export type Outfits = Record<HallArea, Outfit>
+type Outfits = Record<HallArea, Outfit>
 
 /** Stored next to the profile rather than in it, so profiles saved earlier keep working. */
 export function loadOutfits(): Outfits {
-  let saved: any = null
-  try {
-    saved = JSON.parse(localStorage.getItem(OUTFITS_KEY) ?? 'null')
-  } catch {
-    // Blocked or damaged storage: start fresh.
-  }
+  const saved = read(OUTFITS_KEY)
   const dress = (v: unknown): Outfit => parseOutfit(v) ?? { top: fresh(), bottom: PLAIN_BOTTOM, feet: fresh(), band: fresh() }
   return { gym: dress(saved?.gym), yoga: dress(saved?.yoga) }
 }
 
 export function saveOutfits(o: Outfits) {
-  try {
-    localStorage.setItem(OUTFITS_KEY, JSON.stringify(o))
-  } catch {
-    // Only convenience is lost.
-  }
+  write(OUTFITS_KEY, o)
 }
 
 /** Same across reloads, different per tab, so reloading replaces my old self instead of leaving a ghost. */

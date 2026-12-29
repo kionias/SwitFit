@@ -4,7 +4,7 @@ import type { Stroke } from '../../shared/motion'
  * Angles in radians for a body lying along its swimming direction.
  * Limbs hang at 0; -PI reaches overhead. `spread` opens the arms sideways, `kick` the legs.
  */
-export type Limbs = {
+type Limbs = {
   armL: number; armR: number; legL: number; legR: number
   roll: number; lift: number; spread: number; kick: number
 }

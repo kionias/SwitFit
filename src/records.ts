@@ -1,4 +1,5 @@
 import { type Act, type Stroke, SPEED, distanceAt, swimSpeed } from '../shared/motion'
+import { read, write } from './profile'
 
 export type DayRecord = { day: string; meters: Record<Stroke, number>; swimMs: number }
 
@@ -52,7 +53,7 @@ export function createRecorder(records: DayRecord[]) {
     save() {
       if (this.records === saved) return
       saved = this.records
-      saveRecords(saved)
+      write(KEY, saved)
     },
   }
 }
@@ -61,18 +62,6 @@ const isRecord = (r: any): r is DayRecord =>
   /^\d{4}-\d{2}-\d{2}$/.test(r?.day) && Number.isFinite(r.swimMs) && STROKES.every((s) => Number.isFinite(r.meters?.[s]))
 
 export function loadRecords(): DayRecord[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-    return Array.isArray(saved) ? saved.filter(isRecord) : []
-  } catch {
-    return []
-  }
-}
-
-export function saveRecords(records: DayRecord[]) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(records))
-  } catch {
-    // Private mode or full storage: swimming still works, the record just is not kept.
-  }
+  const saved = read(KEY)
+  return Array.isArray(saved) ? saved.filter(isRecord) : []
 }

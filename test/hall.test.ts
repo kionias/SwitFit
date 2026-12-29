@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import {
-  type MoveAct, type Point, DOORS, FOUNTAIN_R, HALL, PLAZA_R, SPOTS, YOGA_TURN, freeSpot, inHall, moveMs, sample, spawn, startMove, startUse,
+  type MoveAct, type Point, DOORS, FOUNTAIN_R, HALL, PLAZA_R, SPOTS, YOGA_TURN, freeSpot, moveMs, sample, spawn, startMove, startUse,
 } from '../shared/motion'
 import { CAPACITY } from '../shared/protocol'
 import { trainerAt } from '../src/staff'
+
+const inHall = (p: Point) => Math.abs(p.x) <= HALL.halfWidth && Math.abs(p.z) <= HALL.halfDepth
 
 const standing = (p: Point, room: 'gym' | 'yoga' = 'gym'): MoveAct => ({ k: 'move', from: p, to: p, t0: 0, room })
 const steps = (act: MoveAct) => Array.from({ length: Math.ceil(moveMs(act) / 50) + 1 }, (_, i) => sample(act, act.t0 + i * 50))

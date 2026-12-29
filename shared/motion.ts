@@ -33,7 +33,7 @@ export type Pose = Point & {
   heading: number; moving: boolean; inWater: boolean; entering: boolean
   dive?: { step: 'ready' | 'fly'; k: number }
 }
-export type Throw = { from: Point; to: Point; t0: number }
+type Throw = { from: Point; to: Point; t0: number }
 export type Ball = Throw | { holder: string }
 
 export const LANES = 6
@@ -94,7 +94,6 @@ const clampPlaza = (p: Point): Point => {
   const k = clamp(r, FOUNTAIN_R + 0.3, PLAZA_R) / r
   return { x: p.x * k, z: p.z * k }
 }
-export const inHall = (p: Point) => Math.abs(p.x) <= HALL.halfWidth && Math.abs(p.z) <= HALL.halfDepth
 const nearestAisle = (z: number) => AISLES.reduce((best, a) => (Math.abs(a - z) < Math.abs(best - z) - 1e-9 ? a : best))
 const inAisle = (p: Point) => Math.abs(p.z - nearestAisle(p.z)) <= AISLE_HALF + 1e-9
 const inCorridor = (p: Point) => Math.abs(p.x) <= CORRIDOR_HALF
@@ -121,6 +120,8 @@ export function distanceAt(act: Act, now: number): number {
   if (act.k === 'move') return 0
   return Math.max(0, (swimSpeed(act) * (now - act.t0 - act.enterMs)) / 1000)
 }
+/** The machine, pose, or seat somebody is at or on the way to. */
+export const inUse = (act: Act): number | undefined => (act.k === 'move' ? act.use : undefined)
 export const swimSpeed = (act: SwimAct) => SPEED[act.stroke] * (act.board ? BOARD_SPEED : 1) * (act.fins ? FINS_SPEED : 1)
 
 /** Position along the lap, ignoring how the swimmer got into the water. */

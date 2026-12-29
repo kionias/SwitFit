@@ -1,16 +1,16 @@
-import { type ThreeEvent, useFrame } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import { memo, useMemo, useRef } from 'react'
 import { type BufferGeometry, type Group, type Mesh, MeshStandardMaterial, RepeatWrapping, Vector3 } from 'three'
-import { HALL, type HallArea, type MoveAct, type Point, SPOTS, YOGA_TURN, moveMs } from '../../shared/motion'
+import { HALL, type HallArea, type MoveAct, type Point, SPOTS, YOGA_TURN, inUse, moveMs } from '../../shared/motion'
 import type { Look, Outfit, Player } from '../../shared/protocol'
 import { EXERCISES, exerciseAt } from '../exercises'
 import { trainerAt } from '../staff'
 import { yogaAt } from '../yoga'
 import { Avatar, type Parts, glowing, glowingFar, strike } from './Avatar'
-import { type Frame, STAND_Y, flex, locate, mix } from './figure'
-import { DECK_Y, Occluder, Sign, TAP_PX, box, calm, canvasTexture, once, painted, plant, wood } from './kit'
+import { type Frame, STAND_Y, flex, locate, mix, turnTowards } from './figure'
+import { DECK_Y, Occluder, Sign, box, calm, canvasTexture, once, painted, pin, plant, tap, wood } from './kit'
 import { type Grip, grips, machines } from './machines'
-import { Room, tiled } from './Rooms'
+import { Room, tiled, wallPaint } from './Rooms'
 import { model, part } from './shapes'
 import { whistle } from './Staff'
 import { textured } from './texture'
@@ -54,12 +54,13 @@ const hallOnce = once(() => {
   })
   speckled.wrapS = speckled.wrapT = RepeatWrapping
   speckled.repeat.set(5, 5)
+  const view = windowView()
   const boards = tiled(1, ['#e0b98c', '#d8ad7d', '#e6c398', '#d3a674'], '#b98f63')
   boards.repeat.set(3, 1.2)
   return {
-    gym: { wall: new MeshStandardMaterial({ color: '#ffe6da', emissive: '#5c4036', emissiveIntensity: 0.35, roughness: 0.9, side: 1 }), floor: textured(new MeshStandardMaterial({ map: speckled, roughness: 0.88 }), 'plaster', 9) },
-    yoga: { wall: new MeshStandardMaterial({ color: '#efe9fb', emissive: '#484259', emissiveIntensity: 0.35, roughness: 0.9, side: 1 }), floor: textured(new MeshStandardMaterial({ map: boards, roughness: 0.55 }), 'plaster', 6) },
-    view: new MeshStandardMaterial({ map: windowView(), emissive: '#ffffff', emissiveMap: windowView(), emissiveIntensity: 0.35, roughness: 1 }),
+    gym: { wall: wallPaint('#ffe6da', '#5c4036'), floor: textured(new MeshStandardMaterial({ map: speckled, roughness: 0.88 }), 'plaster', 9) },
+    yoga: { wall: wallPaint('#efe9fb', '#484259'), floor: textured(new MeshStandardMaterial({ map: boards, roughness: 0.55 }), 'plaster', 6) },
+    view: new MeshStandardMaterial({ map: view, emissive: '#ffffff', emissiveMap: view, emissiveIntensity: 0.35, roughness: 1 }),
     mats: ['#f2a0b5', '#8fcfc4', '#b7a4e6', '#f6c177', '#8dbfe8', '#a9cf98'].map((color) => textured(new MeshStandardMaterial({ color, roughness: 0.95 }), 'felt', 14)),
     stage: model(part(box(3.4, 0.16, 1.7, 0.05), '#d6a877', { at: [0, 0.08, 0] }), part(box(3.44, 0.04, 1.74, 0.02), '#f0d3ac', { at: [0, 0.155, 0] })),
   }
@@ -83,7 +84,7 @@ const STAGE_Y = DECK_Y + 0.17
 
 const arrived = (act: MoveAct, now: number) => now >= act.t0 + moveMs(act)
 const user = (players: ReadonlyMap<string, Player>, n: number) =>
-  [...players.values()].find((p) => p.area === 'gym' && p.act.k === 'move' && p.act.use === n)
+  [...players.values()].find((p) => p.area === 'gym' && inUse(p.act) === n)
 
 const from = new Vector3()
 const way = new Vector3()
@@ -150,11 +151,6 @@ function Marker({ at }: { at: Point }) {
   )
 }
 
-const tap = (act: (e: ThreeEvent<MouseEvent>) => void) => (e: ThreeEvent<MouseEvent>) => {
-  e.stopPropagation()
-  if (e.delta <= TAP_PX) act(e)
-}
-
 const names = once(() => EXERCISES.map((e) => canvasTexture(512, 96, (g) => {
   g.fillStyle = '#fffdf9'
   g.beginPath()
@@ -168,7 +164,6 @@ const names = once(() => EXERCISES.map((e) => canvasTexture(512, 96, (g) => {
 })))
 
 type Label = (id: string) => HTMLElement | undefined
-const spot = new Vector3()
 
 function Trainer({ now, tag }: { now: () => number; tag: Label }) {
   const body = useRef<Group>(null)
@@ -179,8 +174,7 @@ function Trainer({ now, tag }: { now: () => number; tag: Label }) {
     const step = walk.moving ? Math.sin(t * 8) * 0.55 : 0
     const b = body.current!
     b.position.set(walk.x, DECK_Y + STAND_Y + Math.abs(step) * 0.03, walk.z)
-    const turn = walk.heading - b.rotation.y
-    b.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 7))
+    b.rotation.y = turnTowards(b.rotation.y, walk.heading, 1 - Math.exp(-dt * 7))
     const { armL, armR, legL, legR, head, joints } = parts.current
     legL!.rotation.x = -step
     legR!.rotation.x = step
@@ -193,7 +187,7 @@ function Trainer({ now, tag }: { now: () => number; tag: Label }) {
     flex(joints!.armL!, -1.9)
     armR!.rotation.set(cheer ? -1.5 : 0.35, 0, cheer ? -0.35 : -0.75)
     flex(joints!.armR!, cheer ? -1.1 + Math.sin(t * 6) * 0.2 : -1.9)
-    label(tag('coach'), walk.x, DECK_Y + 1.62, walk.z, camera, size)
+    pin(tag('coach'), walk.x, DECK_Y + 1.62, walk.z, camera, size)
   })
   return (
     <group ref={body}>
@@ -215,20 +209,13 @@ function Teacher({ pose, now, tag }: { pose: number; now: () => number; tag: Lab
     strike(parts.current, f)
     body.current!.position.copy(place)
     body.current!.rotation.set(f[0], 0, f[1])
-    label(tag('coach'), 0, STAGE_Y + 1.7, TEACHER_Z, camera, size)
+    pin(tag('coach'), 0, STAGE_Y + 1.7, TEACHER_Z, camera, size)
   })
   return (
     <group position={[0, STAGE_Y, TEACHER_Z]} rotation-y={TEACHER_TURN}>
       <group ref={body}><Avatar look={TEACHER} outfit="yoga" active={TEACHING} parts={parts} /></group>
     </group>
   )
-}
-
-function label(el: HTMLElement | undefined, x: number, y: number, z: number, camera: Parameters<Vector3['project']>[0], size: { width: number; height: number }) {
-  if (!el) return
-  spot.set(x, y, z).project(camera)
-  el.style.visibility = spot.z < 1 ? 'visible' : 'hidden'
-  el.style.transform = `translate(${((spot.x + 1) / 2) * size.width}px, ${((1 - spot.y) / 2) * size.height}px) translate(-50%, -100%)`
 }
 
 type Props = { players: ReadonlyMap<string, Player>; now: () => number; goal: number; tag: Label; onFloor: (p: Point) => void; onUse: (n: number) => void }
@@ -251,6 +238,8 @@ const Station = memo(function Station({ n, act, now, onUse }: { n: number; act?:
   )
 })
 
+const Window = () => <><mesh geometry={windowFrame} material={painted} position-z={0.02} /><mesh material={hallOnce().view}><planeGeometry args={[1.5, 2.3]} /></mesh></>
+
 /** Floor, walls, and what stands along them. */
 function Shell({ area, onFloor }: { area: HallArea; onFloor: (p: Point) => void }) {
   const hall = hallOnce()
@@ -262,7 +251,7 @@ function Shell({ area, onFloor }: { area: HallArea; onFloor: (p: Point) => void 
       {[-1, 1].flatMap((s) => [-5, 0, 5].map((z) => (
         <Occluder key={`${s},${z}`}>
           <group position={[s * (w - 0.05), DECK_Y + 1.95, z]} rotation-y={-s * Math.PI / 2}>
-            <mesh geometry={windowFrame} material={painted} position-z={0.02} /><mesh material={hall.view}><planeGeometry args={[1.5, 2.3]} /></mesh>
+            <Window />
           </group>
         </Occluder>
       )))}
@@ -300,7 +289,7 @@ export const Yoga = memo(function Yoga({ now, goal, tag, onFloor }: Omit<Props, 
       <Shell area="yoga" onFloor={onFloor} />
       {[-5, -2.6, 2.6, 5].map((x) => (
         <group key={x} position={[x, DECK_Y + 1.95, 0.05 - d]}>
-          <mesh geometry={windowFrame} material={painted} position-z={0.02} /><mesh material={hall.view}><planeGeometry args={[1.5, 2.3]} /></mesh>
+          <Window />
         </group>
       ))}
       <mesh geometry={hall.stage} material={wood} position={[0, DECK_Y, TEACHER_Z]} castShadow receiveShadow />

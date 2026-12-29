@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { type Act, type Ball, type MoveAct, REACH, SEATS, SPOTS, type SwimAct, TRACKS, ballAt, freeSpot, isHall, joinSwim, sample, spawn, startDive, startMove, startSwim, startUse, throwBall, withGear } from '../shared/motion'
+import { type Act, type Ball, type MoveAct, REACH, SEATS, SPOTS, type SwimAct, TRACKS, ballAt, freeSpot, inUse, isHall, joinSwim, sample, spawn, startDive, startMove, startSwim, startUse, throwBall, withGear } from '../shared/motion'
 import { CAPACITY, type ClientMsg, type ErrorCode, type Player, type ServerMsg, parseClientMsg } from '../shared/protocol'
 
 /** Lives in the socket attachment, so it survives hibernation and disappears with the connection. */
@@ -101,7 +101,8 @@ export class Room extends DurableObject<Cloudflare.Env> {
     const { ball } = this
     if ('holder' in ball && !others.some((m) => m.info.player.id === ball.holder)) this.setBall(REST)
     this.send(ws, { t: 'welcome', id: player.id, now, players: [...others.map((m) => m.info.player), player], ball: this.ball })
-    for (const m of others) this.send(m.ws, { t: 'joined', player })
+    const joined = JSON.stringify({ t: 'joined', player } satisfies ServerMsg)
+    for (const m of others) this.send(m.ws, joined)
   }
 
   private act(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'move' | 'use' | 'swim' | 'with' | 'gear' }>) {
@@ -140,13 +141,13 @@ export class Room extends DurableObject<Cloudflare.Env> {
   /** Machine or seat `n` if nobody else is on it, or for yoga my own mat, else the nearest free one. */
   private spotFor({ id, area, act }: Player, n: number, now: number) {
     const taken = this.members().map((m) => m.info.player)
-      .filter((p) => p.id !== id && p.area === area && p.act.k === 'move' && p.act.use !== undefined)
+      .filter((p) => p.id !== id && p.area === area && inUse(p.act) !== undefined)
       .map((p) => (p.act as MoveAct).to)
     if (area !== 'yoga') {
       const spot = (area === 'gym' ? SPOTS : SEATS)[n]
       return taken.some((t) => t.x === spot.x && t.z === spot.z) ? undefined : spot
     }
-    return act.k === 'move' && act.use !== undefined ? act.to : freeSpot(sample(act, now), taken)
+    return inUse(act) !== undefined ? (act as MoveAct).to : freeSpot(sample(act, now), taken)
   }
 
   private play(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'grab' | 'throw' }>) {
@@ -234,12 +235,14 @@ export class Room extends DurableObject<Cloudflare.Env> {
   }
 
   private broadcast(msg: ServerMsg) {
-    for (const m of this.members()) this.send(m.ws, msg)
+    // Written out once, not once per friend.
+    const text = JSON.stringify(msg)
+    for (const m of this.members()) this.send(m.ws, text)
   }
 
-  private send(ws: WebSocket, msg: ServerMsg) {
+  private send(ws: WebSocket, msg: ServerMsg | string) {
     try {
-      ws.send(JSON.stringify(msg))
+      ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg))
     } catch {
       // The close handler removes this socket.
     }

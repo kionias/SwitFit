@@ -1,4 +1,4 @@
-import { type BufferGeometry, Color, Float32BufferAttribute, type Matrix4, Object3D } from 'three'
+import { BufferAttribute, type BufferGeometry, Color, LatheGeometry, type Matrix4, Object3D, Vector2 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 type Place = { at?: [number, number, number]; turn?: [number, number, number]; size?: number | [number, number, number] }
@@ -13,13 +13,19 @@ function matrix({ at = [0, 0, 0], turn = [0, 0, 0], size = 1 }: Place): Matrix4 
   return o.matrix
 }
 
-/** One painted part of a merged model. */
+/** Turned on a lathe from its outline of [distance from the middle, height]. */
+export const turned = (outline: number[][], segments = 30) => new LatheGeometry(outline.map(([x, y]) => new Vector2(x, y)), segments)
+
+/** One painted part of a merged model. Always indexed, so neighbouring triangles share their corners. */
 export function part(geometry: BufferGeometry, hex: string, place: Place = {}): BufferGeometry {
-  const g = geometry.index ? geometry.toNonIndexed() : geometry.clone()
+  const g = geometry.clone()
   g.applyMatrix4(matrix(place))
   const c = new Color(hex)
   const n = g.attributes.position.count
-  g.setAttribute('color', new Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3))
+  const colors = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) c.toArray(colors, i * 3)
+  g.setAttribute('color', new BufferAttribute(colors, 3))
+  if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i))
   for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(name)) g.deleteAttribute(name)
   return g
 }

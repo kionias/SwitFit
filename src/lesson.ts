@@ -4,9 +4,8 @@ import { EXERCISES } from './exercises'
 import { PRAISE_MS } from './staff'
 import { YOGA } from './yoga'
 
-export { PRAISE_MS }
 /** Seconds of one repetition, down and up again. */
-export const REP_S = 3
+const REP_S = 3
 const REPS = 12
 const CARDIO_S = 40
 const HOLD_S = 30

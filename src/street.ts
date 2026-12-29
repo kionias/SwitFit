@@ -7,7 +7,7 @@ const TOP_COLORS = ['#ff7d6b', '#ffc94d', '#4fcfae', '#56b4f0', '#a586e0', '#ff9
 const BOTTOM_COLORS = ['#3b5b9a', '#43505c', '#8a6246', '#d9c3a0', '#6d7f56', '#7d9cc0']
 
 /** Faces drawn for each gender. */
-export const FACES = 4
+const FACES = 4
 
 /** Picks by an arrival's id: random between people, the same on every screen. */
 const picker = (id: string) => {
