@@ -12,7 +12,15 @@ export type Limbs = {
 /** Seconds per stroke cycle. */
 export const BEAT: Record<Stroke, number> = { free: 1.2, back: 1.3, breast: 1.5, fly: 1.4 }
 
-export function limbs(stroke: Stroke, seconds: number): Limbs {
+/** With a board only the legs work: arms rest on it in front, or hug it on the chest on the back. */
+export function limbs(stroke: Stroke, seconds: number, board = false): Limbs {
+  const full = fullStroke(stroke, seconds)
+  if (!board) return full
+  const arm = stroke === 'back' ? -1 : -2.75
+  return { ...full, armL: arm, armR: arm, spread: stroke === 'back' ? -0.35 : 0, roll: stroke === 'back' ? Math.PI : 0, lift: 0.08 }
+}
+
+function fullStroke(stroke: Stroke, seconds: number): Limbs {
   const a = (seconds / BEAT[stroke]) * Math.PI * 2
   const flutter = Math.sin(a * 3) * 0.35
   switch (stroke) {

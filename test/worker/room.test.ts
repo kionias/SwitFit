@@ -1,8 +1,8 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { type SwimAct, sample } from '../../shared/motion'
-import { CAPACITY, type ClientMsg, type Player, type ServerMsg, newRoomCode } from '../../shared/protocol'
+import { type Ball, type SwimAct, sample } from '../../shared/motion'
+import { CAPACITY, type ClientMsg, type Look, type Player, type ServerMsg, newRoomCode } from '../../shared/protocol'
 
 let room: string
 let friends: Friend[]
@@ -16,6 +16,7 @@ class Friend {
   closed: number | null = null
   id = ''
   players: Player[] = []
+  ball?: Ball
   constructor(readonly ws: WebSocket, readonly clientId: string) {
     ws.addEventListener('message', (e) => { if (e.data !== 'pong') this.log.push(JSON.parse(e.data as string)) })
     ws.addEventListener('close', (e) => { this.closed = e.code })
@@ -55,13 +56,22 @@ async function connect(code = room, clientId: string = crypto.randomUUID()) {
   friends.push(f)
   return f
 }
-const joinMsg = (f: Friend, name = '민지'): ClientMsg => ({ t: 'join', name, look: { cap: 1, suit: 2 }, clientId: f.clientId })
+const LOOK: Look = { gender: 'm', suit: { style: 0, color: '#112233' }, cap: { style: 1, color: '#445566' }, goggles: { style: 2, color: '#778899' } }
+const joinMsg = (f: Friend, name = '민지'): ClientMsg => ({ t: 'join', name, look: LOOK, clientId: f.clientId })
+/** Joins and walks straight to the pool, where most of these tests happen. */
 async function enter(code = room, clientId?: string) {
+  const f = await arrive(code, clientId)
+  f.send({ t: 'go', area: 'pool' })
+  await f.next('went', (m) => m.id === f.id)
+  return f
+}
+async function arrive(code = room, clientId?: string) {
   const f = await connect(code, clientId)
   f.send(joinMsg(f))
   const w = await f.next('welcome')
   f.id = w.id
   f.players = w.players
+  f.ball = w.ball
   return f
 }
 const stub = () => env.ROOM.getByName(room)
@@ -121,6 +131,132 @@ describe('joining', () => {
     const seen = JSON.stringify([a.log, b.log])
     expect(seen).not.toContain(a.clientId)
     expect(seen).not.toContain(b.clientId)
+  })
+})
+
+describe('moving between places', () => {
+  test('everyone starts in the plaza and friends see where others go', async () => {
+    const a = await arrive()
+    const b = await arrive()
+    expect(a.players[0].area).toBe('plaza')
+    a.send({ t: 'go', area: 'locker' })
+    expect(await b.next('went')).toMatchObject({ id: a.id, area: 'locker' })
+    expect((await arrive()).players.find((p) => p.id === a.id)?.area).toBe('locker')
+  })
+
+  test('swimming only works in the pool', async () => {
+    const a = await arrive()
+    const b = await enter()
+    await b.swim(1)
+    a.send({ t: 'swim', lane: 0, stroke: 'free' })
+    a.send({ t: 'with', id: b.id })
+    await a.settled()
+    expect(a.all('error').map((m) => m.code)).toEqual(['wrong-place', 'wrong-place'])
+  })
+
+  test('leaving the pool frees the lane', async () => {
+    const six = await Promise.all(Array.from({ length: 6 }, () => enter()))
+    for (const f of six.slice(0, 5)) await f.swim(2)
+    six[0].send({ t: 'go', area: 'plaza' })
+    await six[5].next('went', (m) => m.id === six[0].id && m.area === 'plaza')
+    expect((await six[5].swim(2)).track).toBe(2)
+  })
+
+  test('walking in the plaza stays out of the fountain', async () => {
+    const a = await arrive()
+    a.send({ t: 'move', to: { x: 0, z: 0 } })
+    const { act } = await a.next('act')
+    expect(act.k === 'move' && act.plaza && Math.hypot(act.to.x, act.to.z)).toBeGreaterThan(3)
+  })
+
+  test('a new outfit reaches friends now and later', async () => {
+    const a = await arrive()
+    const b = await arrive()
+    const look: Look = { ...LOOK, cap: { style: 2, color: '#abcdef' } }
+    a.send({ t: 'look', look })
+    expect(await b.next('look')).toEqual({ t: 'look', id: a.id, look })
+    expect((await arrive()).players.find((p) => p.id === a.id)?.look).toEqual(look)
+  })
+})
+
+describe('pool toys', () => {
+  const BALL_SPOT = { x: -8.9, z: -2.2 }
+  /** Puts the friend next to the ball without waiting for the walk. */
+  const standAt = (f: Friend, p: { x: number; z: number }) => runInDurableObject(stub(), (_, s) => {
+    for (const ws of s.getWebSockets()) {
+      const info = ws.deserializeAttachment()
+      if (info?.player?.id === f.id) ws.serializeAttachment({ ...info, player: { ...info.player, act: { k: 'move', from: p, to: p, t0: 0 } } })
+    }
+  })
+  async function holder() {
+    const a = await enter()
+    await standAt(a, BALL_SPOT)
+    a.send({ t: 'grab' })
+    await a.next('ball', (m) => 'holder' in m.ball && m.ball.holder === a.id)
+    return a
+  }
+
+  test('a kickboard shows on the swimmer and changes the swim', async () => {
+    const a = await enter()
+    const b = await enter()
+    a.send({ t: 'board', on: true })
+    expect((await b.next('act', (m) => m.id === a.id)).act.board).toBe(true)
+    expect((await a.swim(1)).board).toBe(true)
+  })
+
+  test('diving starts from the block and still assigns separate tracks', async () => {
+    const [a, b] = [await enter(), await enter()]
+    a.send({ t: 'swim', lane: 1, stroke: 'fly', dive: true })
+    b.send({ t: 'swim', lane: 1, stroke: 'fly', dive: true })
+    const read = async (f: Friend) => (await f.next('act', (m) => m.id === f.id)).act as SwimAct
+    const acts = [await read(a), await read(b)]
+    expect(acts.every((act) => act.dive)).toBe(true)
+    expect(acts[0].track).not.toBe(acts[1].track)
+  })
+
+  test('the ball can only be picked up from nearby', async () => {
+    const a = await enter()
+    await standAt(a, { x: 9, z: 20 })
+    a.send({ t: 'grab' })
+    expect((await a.next('error')).code).toBe('too-far')
+  })
+
+  test('nobody can take it out of a friend\'s hands', async () => {
+    const a = await holder()
+    const b = await enter()
+    await standAt(b, BALL_SPOT)
+    b.send({ t: 'grab' })
+    b.send({ t: 'throw', to: { x: 0, z: -3 } })
+    await b.settled()
+    expect(b.all('ball')).toEqual([])
+    expect((await enter()).ball).toEqual({ holder: a.id })
+  })
+
+  test('a throw is seen by everyone and by late joiners', async () => {
+    const a = await holder()
+    const b = await enter()
+    a.send({ t: 'throw', to: { x: -8.9, z: 3 } })
+    const { ball } = await b.next('ball')
+    expect(ball).toMatchObject({ to: { x: -8.9, z: 3 } })
+    expect((await arrive()).ball).toEqual(ball)
+  })
+
+  test.each([
+    ['leaves the site', (f: Friend) => f.ws.close()],
+    ['leaves the pool', (f: Friend) => f.send({ t: 'go', area: 'plaza' })],
+    ['starts swimming', (f: Friend) => f.send({ t: 'swim', lane: 0, stroke: 'free' })],
+    ['takes a kickboard', (f: Friend) => f.send({ t: 'board', on: true })],
+  ])('the ball is dropped when the holder %s', async (_, leave) => {
+    const a = await holder()
+    const b = await enter()
+    leave(a)
+    expect((await b.next('ball')).ball).toMatchObject({ to: BALL_SPOT })
+  })
+
+  test('the ball survives the server sleeping', async () => {
+    const a = await holder()
+    await evictDurableObject(stub())
+    expect((await enter()).ball).toEqual({ holder: a.id })
   })
 })
 

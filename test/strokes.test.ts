@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { BEAT, limbs } from '../src/scene/strokes'
 
 const strokes = ['free', 'back', 'breast', 'fly'] as const
@@ -13,6 +13,25 @@ test.each(['free', 'back'] as const)('%s alternates arms half a beat apart', (s)
 
 test.each(['breast', 'fly'] as const)('%s moves both arms together', (s) => {
   for (const t of [0, 0.3, 0.9]) expect(limbs(s, t).armL).toBe(limbs(s, t).armR)
+})
+
+describe.each(strokes)('%s with a kickboard', (s) => {
+  test('keeps both arms still while the legs work', () => {
+    const a = limbs(s, 0.1, true)
+    const b = limbs(s, 0.35, true)
+    expect([a.armL, a.armR]).toEqual([b.armL, b.armR])
+    expect([a.legL, a.kick]).not.toEqual([b.legL, b.kick])
+  })
+  test('kicks like that stroke', () => {
+    const { legL, legR } = limbs(s, 0.1, true)
+    if (s === 'free' || s === 'back') expect(legL).toBeCloseTo(-legR)
+    else expect(legL).toBe(legR)
+  })
+})
+
+test('the board is out in front, except on the back where it is hugged', () => {
+  for (const s of ['free', 'breast', 'fly'] as const) expect(Math.cos(limbs(s, 0, true).armL)).toBeLessThan(-0.8)
+  expect(Math.cos(limbs('back', 0, true).armL)).toBeGreaterThan(-0.5)
 })
 
 test('only backstroke faces the ceiling', () => {

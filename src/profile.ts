@@ -1,13 +1,15 @@
-import { COLORS, type Look, cleanName } from '../shared/protocol'
+import { type Look, cleanName, parseLook } from '../shared/protocol'
+import { PRESETS } from './colors'
 
 const KEY = 'swim-pool.profile'
 const ID_KEY = 'swim-pool.client'
 
 export type Profile = { name: string; look: Look }
 
-const color = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < COLORS ? (v as number) : Math.floor(Math.random() * COLORS))
+const fresh = () => ({ style: 0, color: PRESETS[Math.floor(Math.random() * PRESETS.length)].hex })
 
-export function loadProfile(): Profile {
+/** The gender is null until chosen on the first visit. */
+export function loadProfile(): { name: string; look: Omit<Look, 'gender'> & { gender: Look['gender'] | null } } {
   let saved: any = null
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? 'null')
@@ -16,7 +18,7 @@ export function loadProfile(): Profile {
   }
   return {
     name: typeof saved?.name === 'string' ? cleanName(saved.name) : '',
-    look: { cap: color(saved?.look?.cap), suit: color(saved?.look?.suit) },
+    look: parseLook(saved?.look) ?? { gender: null, suit: fresh(), cap: fresh(), goggles: fresh() },
   }
 }
 

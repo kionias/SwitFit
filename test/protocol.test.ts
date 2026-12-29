@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest'
-import { SAYINGS, cleanName, newRoomCode, parseClientMsg, roomFromPath } from '../shared/protocol'
+import { SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, roomFromPath } from '../shared/protocol'
 
 const clientId = '3f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3d'
-const join = { t: 'join', name: '민지', look: { cap: 0, suit: 7 }, clientId }
+const item = (style: number, color = '#12abef') => ({ style, color })
+const look = { gender: 'f', suit: item(2), cap: item(0), goggles: item(1) }
+const join = { t: 'join', name: '민지', look, clientId }
 const parse = (v: unknown) => parseClientMsg(JSON.stringify(v))
 
 describe('cleanName', () => {
@@ -22,6 +24,12 @@ describe('parseClientMsg', () => {
     join,
     { t: 'move', to: { x: 1, z: 2 } },
     { t: 'swim', lane: 5, stroke: 'fly' },
+    { t: 'swim', lane: 0, stroke: 'fly', dive: true },
+    { t: 'board', on: true },
+    { t: 'grab' },
+    { t: 'throw', to: { x: 1, z: 2 } },
+    { t: 'go', area: 'locker' },
+    { t: 'look', look },
     { t: 'with', id: clientId },
     { t: 'say', n: SAYINGS.length - 1 },
     { t: 'time', c: 12.5 },
@@ -30,7 +38,11 @@ describe('parseClientMsg', () => {
   test.each([
     null, [], 'x', { t: 'nope' }, { t: '__proto__' },
     { ...join, name: '  ' }, { ...join, name: 3 }, { ...join, clientId: 'me' },
-    { ...join, look: { cap: 8, suit: 0 } }, { ...join, look: null },
+    { ...join, look: { cap: 0, suit: 7 } }, { ...join, look: null },
+    { t: 'look', look: { ...look, gender: 'x' } }, { t: 'look', look: { ...look, cap: item(3) } },
+    { t: 'look', look: { ...look, suit: item(0, 'red') } }, { t: 'look', look: { ...look, suit: item(0, '#fff;x') } },
+    { t: 'look', look: { ...look, goggles: undefined } }, { t: 'go', area: 'roof' }, { t: 'go' }, { t: 'go', area: 'toString' },
+    { t: 'swim', lane: 0, stroke: 'fly', dive: 1 }, { t: 'board' }, { t: 'board', on: 'yes' }, { t: 'throw' }, { t: 'throw', to: { x: 'a', z: 2 } },
     { t: 'move', to: { x: null, z: 0 } }, { t: 'move', to: { x: '1', z: 0 } }, { t: 'move' },
     { t: 'swim', lane: -1, stroke: 'free' }, { t: 'swim', lane: 6, stroke: 'free' },
     { t: 'swim', lane: 1.5, stroke: 'free' }, { t: 'swim', lane: 1, stroke: 'toString' },
@@ -43,8 +55,12 @@ describe('parseClientMsg', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'say', n: 0, pad: 'x'.repeat(513) }))).toBeNull()
   })
 
-  test('pulls a destination back onto the deck', () => {
-    expect(parse({ t: 'move', to: { x: 500, z: 3 } })).toEqual({ t: 'move', to: { x: 11.5, z: 3 } })
+  test('the largest valid join fits in one message', () => {
+    expect(parse({ ...join, name: '🏊'.repeat(10) })).not.toBeNull()
+  })
+
+  test('looks keep only known fields', () => {
+    expect(parseLook({ ...look, cap: { ...item(0), evil: 1 }, extra: 2 })).toEqual(look)
   })
 
   test('drops unknown fields', () => {

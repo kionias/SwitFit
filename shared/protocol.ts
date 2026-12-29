@@ -1,28 +1,38 @@
-import { type Act, type Point, type Stroke, LANES, SPEED, clampPoint } from './motion'
+import { type Act, type Area, type Ball, type Point, type Stroke, LANES, SPEED } from './motion'
 
 export const CAPACITY = 30
 export const MAX_MESSAGE = 512
 export const MAX_NAME = 10
-export const COLORS = 8
+export const STYLES = 3
+const AREAS: readonly Area[] = ['plaza', 'locker', 'shower', 'pool']
 export const SAYINGS: readonly string[] = [
   '❤️', '👏', '😂', '🏊', '안녕!', '같이 수영하자', '조금만 쉬자', '한 바퀴 더!', '수고했어', '먼저 갈게',
 ]
 
-export type Look = { cap: number; suit: number }
-export type Player = { id: string; name: string; look: Look; act: Act }
+export type Item = { style: number; color: string }
+export type Look = { gender: 'm' | 'f'; suit: Item; cap: Item; goggles: Item }
+export type Player = { id: string; name: string; look: Look; area: Area; act: Act }
 export type ClientMsg =
   | { t: 'join'; name: string; look: Look; clientId: string }
+  | { t: 'go'; area: Area }
+  | { t: 'look'; look: Look }
   | { t: 'move'; to: Point }
-  | { t: 'swim'; lane: number; stroke: Stroke }
+  | { t: 'swim'; lane: number; stroke: Stroke; dive?: true }
+  | { t: 'board'; on: boolean }
+  | { t: 'grab' }
+  | { t: 'throw'; to: Point }
   | { t: 'with'; id: string }
   | { t: 'say'; n: number }
   | { t: 'time'; c: number }
-export type ErrorCode = 'bad-request' | 'room-full' | 'lane-full' | 'not-swimming'
+export type ErrorCode = 'bad-request' | 'room-full' | 'lane-full' | 'not-swimming' | 'wrong-place' | 'too-far'
 export type ServerMsg =
-  | { t: 'welcome'; id: string; now: number; players: Player[] }
+  | { t: 'welcome'; id: string; now: number; players: Player[]; ball: Ball }
   | { t: 'joined'; player: Player }
   | { t: 'left'; id: string }
   | { t: 'act'; id: string; act: Act }
+  | { t: 'ball'; ball: Ball }
+  | { t: 'went'; id: string; area: Area; act: Act }
+  | { t: 'look'; id: string; look: Look }
   | { t: 'say'; id: string; n: number }
   | { t: 'time'; c: number; now: number }
   | { t: 'error'; code: ErrorCode }
@@ -37,6 +47,15 @@ export const cleanName = (raw: string) =>
 const isIndex = (v: unknown, size: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < size
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
+const parseItem = (v: any): Item | null =>
+  isIndex(v?.style, STYLES) && typeof v.color === 'string' && /^#[0-9a-f]{6}$/.test(v.color) ? { style: v.style, color: v.color } : null
+
+export function parseLook(v: any): Look | null {
+  const [suit, cap, goggles] = [parseItem(v?.suit), parseItem(v?.cap), parseItem(v?.goggles)]
+  if ((v?.gender !== 'm' && v?.gender !== 'f') || !suit || !cap || !goggles) return null
+  return { gender: v.gender, suit, cap, goggles }
+}
+
 export function parseClientMsg(raw: unknown): ClientMsg | null {
   if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return null
   let m: any
@@ -48,16 +67,29 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
   switch (m?.t) {
     case 'join': {
       const name = typeof m.name === 'string' ? cleanName(m.name) : ''
-      if (!name || !isIndex(m.look?.cap, COLORS) || !isIndex(m.look?.suit, COLORS)) return null
+      const look = parseLook(m.look)
+      if (!name || !look) return null
       if (typeof m.clientId !== 'string' || !UUID.test(m.clientId)) return null
-      return { t: 'join', name, look: { cap: m.look.cap, suit: m.look.suit }, clientId: m.clientId }
+      return { t: 'join', name, look, clientId: m.clientId }
+    }
+    case 'go':
+      return AREAS.includes(m.area) ? { t: 'go', area: m.area } : null
+    case 'look': {
+      const look = parseLook(m.look)
+      return look && { t: 'look', look }
     }
     case 'move':
+    case 'throw':
       if (!isNumber(m.to?.x) || !isNumber(m.to?.z)) return null
-      return { t: 'move', to: clampPoint({ x: m.to.x, z: m.to.z }) }
+      return { t: m.t, to: { x: m.to.x, z: m.to.z } }
     case 'swim':
       if (!isIndex(m.lane, LANES) || typeof m.stroke !== 'string' || !Object.hasOwn(SPEED, m.stroke)) return null
-      return { t: 'swim', lane: m.lane, stroke: m.stroke as Stroke }
+      if (m.dive !== undefined && m.dive !== true) return null
+      return { t: 'swim', lane: m.lane, stroke: m.stroke as Stroke, ...(m.dive && { dive: true }) }
+    case 'board':
+      return typeof m.on === 'boolean' ? { t: 'board', on: m.on } : null
+    case 'grab':
+      return { t: 'grab' }
     case 'with':
       return typeof m.id === 'string' ? { t: 'with', id: m.id } : null
     case 'say':

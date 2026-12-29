@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   type Act, type MoveAct, type SwimAct,
-  clampPoint, distanceAt, inPool, joinSwim, sample, startMove, startSwim, trackX,
+  BLOCK_Z, FOUNTAIN_R, PLAZA_R, ballAt, clampPoint, distanceAt, inPool, joinSwim, sample, spawn, startDive, startMove, startSwim, throwBall, trackX, withBoard,
 } from '../shared/motion'
 
 const swim = (over: Partial<SwimAct> = {}): SwimAct => ({
@@ -69,6 +69,108 @@ describe('moving', () => {
     expect(clampPoint({ x: 99, z: -99 })).toEqual({ x: 11.5, z: -5 })
     expect(inPool({ x: 0, z: 12 })).toBe(true)
     expect(inPool({ x: -9.5, z: 12 })).toBe(false)
+  })
+})
+
+describe('the plaza', () => {
+  const walk = (from: [number, number], to: [number, number]) =>
+    startMove({ k: 'move', from: { x: from[0], z: from[1] }, to: { x: from[0], z: from[1] }, t0: 0, plaza: true }, { x: to[0], z: to[1] }, 0, 'plaza')
+
+  test.each([[[0, -9], [0, 9]], [[-9, 1], [9, -1]], [[-6, -9], [2, 10]]] as [[number, number], [number, number]][])(
+    'walking %j to %j goes round the fountain without jumps', (from, to) => {
+      const act = walk(from, to)
+      let last = sample(act, 0)
+      for (let t = 50; t <= 12_000; t += 50) {
+        const p = sample(act, t)
+        expect(Math.hypot(p.x, p.z)).toBeGreaterThan(FOUNTAIN_R - 0.01)
+        expect(Math.hypot(p.x - last.x, p.z - last.z)).toBeLessThan(1)
+        expect(p.inWater).toBe(false)
+        last = p
+      }
+      expect(last).toMatchObject({ moving: false })
+      expect(last.x).toBeCloseTo(to[0])
+      expect(last.z).toBeCloseTo(to[1])
+    })
+
+  test('destinations inside the fountain or beyond the edge are moved to solid ground', () => {
+    const inside = walk([0, -9], [0.5, 0]).to
+    expect(Math.hypot(inside.x, inside.z)).toBeCloseTo(FOUNTAIN_R + 0.3)
+    expect(walk([0, -9], [0, 0]).to.x).not.toBeNaN()
+    const outside = walk([0, -9], [500, 0]).to
+    expect(Math.hypot(outside.x, outside.z)).toBeCloseTo(PLAZA_R)
+  })
+
+  test('everyone starts on solid ground', () => {
+    for (let i = 0; i < 30; i++) {
+      const p = spawn('plaza', i, 0).from
+      expect(Math.hypot(p.x, p.z)).toBeGreaterThan(FOUNTAIN_R)
+      expect(Math.hypot(p.x, p.z)).toBeLessThan(PLAZA_R)
+      expect(sample(spawn('pool', i, 0), 0).inWater).toBe(false)
+    }
+  })
+})
+
+describe('kickboard', () => {
+  test('kicking alone is slower than the full stroke', () => {
+    expect(distanceAt(swim({ board: true }), 11_000)).toBeCloseTo(9)
+  })
+  test('taking it mid-lap continues from the same spot', () => {
+    const act = withBoard(swim(), true, 11_000)
+    expect(act).toMatchObject({ k: 'swim', board: true, stroke: 'free', track: 2 })
+    expect(sample(act, 11_000).z).toBeCloseTo(15)
+    expect(withBoard(act, false, 12_000).board).toBeUndefined()
+  })
+  test('taking it does not interrupt a walk', () => {
+    const walk = startMove(standing(-9, 0), { x: -9, z: 20 }, 0)
+    expect(sample(withBoard(walk, true, 1000), 3000)).toEqual(sample(walk, 3000))
+  })
+  test('is kept while walking and swimming, and shared when side by side', () => {
+    const held = withBoard(standing(-9, 5), true, 0)
+    expect(startMove(held, { x: -9, z: 9 }, 0).board).toBe(true)
+    expect(startSwim(held, 1, 2, 'back', 0).board).toBe(true)
+    expect(joinSwim(standing(0, -2), swim({ board: true }), 1, 5000).board).toBe(true)
+    expect(joinSwim(held, swim(), 1, 5000).board).toBeUndefined()
+  })
+})
+
+describe('diving from the block', () => {
+  const dive = startDive(standing(-9, 5), 3, 1, 'fly', 0)
+  const { walkMs } = dive.dive!
+  test('walks to the block, waits there, flies, then swims', () => {
+    const block = sample(dive, walkMs + 100)
+    expect(block).toMatchObject({ x: 1.25, z: BLOCK_Z, inWater: false, dive: { step: 'ready' } })
+    const air = sample(dive, dive.enterMs - 100)
+    expect(air.dive?.step).toBe('fly')
+    expect(air.z).toBeGreaterThan(BLOCK_Z)
+    const water = sample(dive, dive.enterMs + 1000)
+    expect(water).toMatchObject({ x: trackX(3, 1), inWater: true })
+    expect(water.dive).toBeUndefined()
+    expect(distanceAt(dive, dive.enterMs)).toBe(0)
+  })
+  test('has no jumps', () => {
+    let last = sample(dive, 0)
+    for (let t = 20; t < dive.enterMs + 2000; t += 20) {
+      const p = sample(dive, t)
+      expect(Math.hypot(p.x - last.x, p.z - last.z)).toBeLessThan(0.3)
+      last = p
+    }
+  })
+})
+
+describe('the beach ball', () => {
+  test('flies in an arc, lands, and stays', () => {
+    const ball = throwBall({ x: -9, z: 0 }, { x: -9, z: 6 }, 1000)
+    expect(ballAt(ball, 1000)).toMatchObject({ x: -9, z: 0 })
+    expect(ballAt(ball, 1500).h).toBeGreaterThan(1)
+    expect(ballAt(ball, 60_000)).toEqual({ x: -9, z: 6, h: 0 })
+  })
+  test('cannot be thrown across the whole pool or off the deck', () => {
+    const far = throwBall({ x: -9, z: 0 }, { x: -9, z: 30 }, 0).to
+    expect(far.z).toBeCloseTo(12)
+    expect(throwBall({ x: -9, z: 0 }, { x: -500, z: 0 }, 0).to.x).toBe(-11.5)
+  })
+  test('dropping it on the spot works', () => {
+    expect(ballAt(throwBall({ x: 1, z: 1 }, { x: 1, z: 1 }, 0), 5000)).toEqual({ x: 1, z: 1, h: 0 })
   })
 })
 

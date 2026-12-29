@@ -1,4 +1,4 @@
-import type { Act } from '../shared/motion'
+import type { Act, Ball } from '../shared/motion'
 import type { ClientMsg, ErrorCode, Look, Player, ServerMsg } from '../shared/protocol'
 
 export type RoomState = {
@@ -7,6 +7,7 @@ export type RoomState = {
   players: ReadonlyMap<string, Player>
   /** Player id to index in SAYINGS. */
   sayings: ReadonlyMap<string, number>
+  ball: Ball | null
   /** A new object for every error, so repeated errors are shown again. */
   error: { code: ErrorCode } | null
 }
@@ -28,13 +29,14 @@ export function connectRoom(opts: {
   /** My act was replaced, or the connection dropped while doing it. */
   onActEnd: (act: Act, until: number) => void
 }) {
-  let state: RoomState = { status: 'connecting', selfId: null, players: new Map(), sayings: new Map(), error: null }
+  let state: RoomState = { status: 'connecting', selfId: null, players: new Map(), sayings: new Map(), ball: null, error: null }
   let socket: WebSocket
   let offset = 0
   let heard = Date.now()
   let retryMs = 1000
   let retry: ReturnType<typeof setTimeout> | undefined
-  let resume: Act | null = null
+  let resume: Player | null = null
+  let look = opts.look
   let finished = false
   const sayTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -62,9 +64,12 @@ export function connectRoom(opts: {
       case 'welcome':
         offset = m.now - Date.now()
         retryMs = 1000
-        set({ status: 'open', selfId: m.id, players: new Map(m.players.map((p) => [p.id, p])), error: null })
+        // Show the place I am returning to right away instead of flashing the plaza.
+        set({ status: 'open', selfId: m.id, players: new Map(m.players.map((p) => [p.id, p.id === m.id && resume ? { ...p, area: resume.area } : p])), ball: m.ball, error: null })
         syncClock()
-        if (resume?.k === 'swim') send({ t: 'swim', lane: resume.lane, stroke: resume.stroke })
+        if (resume && resume.area !== 'plaza') send({ t: 'go', area: resume.area })
+        if (resume?.act.board) send({ t: 'board', on: true })
+        if (resume?.act.k === 'swim') send({ t: 'swim', lane: resume.act.lane, stroke: resume.act.stroke })
         resume = null
         break
       case 'joined':
@@ -77,13 +82,22 @@ export function connectRoom(opts: {
         set({ players })
         break
       }
-      case 'act': {
+      case 'act':
+      case 'went': {
         const p = state.players.get(m.id)
         if (!p) break
         if (m.id === state.selfId) opts.onActEnd(p.act, m.act.t0)
-        set({ players: withPlayer({ ...p, act: m.act }) })
+        set({ players: withPlayer({ ...p, act: m.act, area: m.t === 'went' ? m.area : p.area }) })
         break
       }
+      case 'look': {
+        const p = state.players.get(m.id)
+        if (p) set({ players: withPlayer({ ...p, look: m.look }) })
+        break
+      }
+      case 'ball':
+        set({ ball: m.ball })
+        break
       case 'say':
         clearTimeout(sayTimers.get(m.id))
         sayTimers.set(m.id, setTimeout(() => hush(m.id), SAY_MS))
@@ -103,7 +117,7 @@ export function connectRoom(opts: {
     const me = state.selfId ? state.players.get(state.selfId) : undefined
     if (me) {
       opts.onActEnd(me.act, heard + offset)
-      resume = me.act
+      resume = me
     }
     for (const t of sayTimers.values()) clearTimeout(t)
     sayTimers.clear()
@@ -119,7 +133,7 @@ export function connectRoom(opts: {
     heard = Date.now()
     const ws = new WebSocket(opts.url)
     socket = ws
-    ws.onopen = () => send({ t: 'join', name: opts.name, look: opts.look, clientId: opts.clientId })
+    ws.onopen = () => send({ t: 'join', name: opts.name, look, clientId: opts.clientId })
     ws.onmessage = (e) => {
       if (ws !== socket) return
       heard = Date.now()
@@ -156,7 +170,10 @@ export function connectRoom(opts: {
     now,
     /** Server time up to which I was surely connected; stops shortly after the last message, e.g. while asleep. */
     connectedUntil: () => Math.min(now(), heard + offset + PING_MS + CHECK_MS),
-    send: send as (m: Exclude<ClientMsg, { t: 'join' } | { t: 'time' }>) => void,
+    send(m: Exclude<ClientMsg, { t: 'join' } | { t: 'time' }>) {
+      if (m.t === 'look') look = m.look
+      send(m)
+    },
     /** Call when the device comes back online or the tab becomes visible. */
     wake() {
       if (live() && silent()) abandon()

@@ -1,4 +1,4 @@
-import { type Act, type Stroke, SPEED, distanceAt } from '../shared/motion'
+import { type Act, type Stroke, SPEED, distanceAt, swimSpeed } from '../shared/motion'
 
 export type DayRecord = { day: string; meters: Record<Stroke, number>; swimMs: number }
 
@@ -16,7 +16,7 @@ export function addSwim(records: DayRecord[], act: Act, since: number, until: nu
   const next = {
     day,
     meters: { ...old.meters, [act.stroke]: old.meters[act.stroke] + meters },
-    swimMs: old.swimMs + (meters / SPEED[act.stroke]) * 1000,
+    swimMs: old.swimMs + (meters / swimSpeed(act)) * 1000,
   }
   return [...records.filter((r) => r.day !== day), next].sort((a, b) => a.day.localeCompare(b.day)).slice(-DAYS)
 }
@@ -44,7 +44,7 @@ export function createRecorder(records: DayRecord[]) {
       if (act.k === 'swim') {
         const meters = distanceAt(act, until) - distanceAt(act, counted)
         this.session.meters += meters
-        this.session.ms += (meters / SPEED[act.stroke]) * 1000
+        this.session.ms += (meters / swimSpeed(act)) * 1000
       }
       counted = until
     },

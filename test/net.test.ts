@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Act, SwimAct } from '../shared/motion'
-import type { Player, ServerMsg } from '../shared/protocol'
+import type { Act, Area, Ball, SwimAct } from '../shared/motion'
+import type { Look, Player, ServerMsg } from '../shared/protocol'
 import { type RoomState, connectRoom } from '../src/net'
 
 class FakeSocket {
@@ -21,12 +21,15 @@ class FakeSocket {
 const last = () => FakeSocket.all.at(-1)!
 const stand: Act = { k: 'move', from: { x: 0, z: 0 }, to: { x: 0, z: 0 }, t0: 0 }
 const swim: SwimAct = { k: 'swim', from: { x: 0, z: 0 }, lane: 3, track: 2, stroke: 'back', z0: 0, dir: 1, t0: 5, enterMs: 0 }
-const person = (id: string, act: Act = stand): Player => ({ id, name: id, look: { cap: 0, suit: 0 }, act })
+const item = { style: 0, color: '#112233' }
+const LOOK: Look = { gender: 'f', suit: item, cap: item, goggles: item }
+const BALL: Ball = { from: { x: 1, z: 1 }, to: { x: 1, z: 1 }, t0: 0 }
+const person = (id: string, act: Act = stand, area: Area = 'plaza'): Player => ({ id, name: id, look: LOOK, area, act })
 
 let state: RoomState
 let ended: [Act, number][]
 let conn: ReturnType<typeof connectRoom>
-const welcome = (...players: Player[]) => last().get({ t: 'welcome', id: 'me', now: Date.now(), players: [person('me'), ...players] })
+const welcome = (...players: Player[]) => last().get({ t: 'welcome', id: 'me', now: Date.now(), players: [person('me'), ...players], ball: BALL })
 
 beforeEach(() => {
   vi.useFakeTimers({ now: 1_000_000 })
@@ -34,7 +37,7 @@ beforeEach(() => {
   FakeSocket.all = []
   ended = []
   conn = connectRoom({
-    url: 'wss://pool.test/socket?room=x', name: '민지', look: { cap: 1, suit: 2 }, clientId: 'c',
+    url: 'wss://pool.test/socket?room=x', name: '민지', look: LOOK, clientId: 'c',
     onState: (s) => { state = s }, onActEnd: (a, until) => ended.push([a, until]),
   })
 })
@@ -42,7 +45,7 @@ afterEach(() => { conn.close(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 test('joins and mirrors who is in the pool', () => {
   last().open()
-  expect(last().sent[0]).toEqual({ t: 'join', name: '민지', look: { cap: 1, suit: 2 }, clientId: 'c' })
+  expect(last().sent[0]).toEqual({ t: 'join', name: '민지', look: LOOK, clientId: 'c' })
   welcome(person('a'))
   expect(state).toMatchObject({ status: 'open', selfId: 'me' })
   last().get({ t: 'joined', player: person('b') })
@@ -54,7 +57,7 @@ test('joins and mirrors who is in the pool', () => {
 
 test('corrects a device clock that is five minutes off', () => {
   last().open()
-  last().get({ t: 'welcome', id: 'me', now: 1_300_000, players: [person('me')] })
+  last().get({ t: 'welcome', id: 'me', now: 1_300_000, players: [person('me')], ball: BALL })
   const { c } = last().sent.find((m) => m.t === 'time')
   vi.advanceTimersByTime(200)
   last().get({ t: 'time', c, now: 1_300_100 })
@@ -89,15 +92,16 @@ test.each([[4001, 'full'], [4002, 'replaced']] as const)('close code %i ends as 
   expect(FakeSocket.all).toHaveLength(1)
 })
 
-test('a dropped swimmer resumes the same lane and stroke once', () => {
+test('a dropped swimmer returns to the pool, lane, and stroke once', () => {
   last().open()
   welcome()
+  last().get({ t: 'went', id: 'me', area: 'pool', act: stand })
   last().get({ t: 'act', id: 'me', act: swim })
   last().end(1006)
   vi.advanceTimersByTime(1000)
   last().open()
   welcome()
-  expect(last().sent.filter((m) => m.t === 'swim')).toEqual([{ t: 'swim', lane: 3, stroke: 'back' }])
+  expect(last().sent.filter((m) => m.t === 'swim' || m.t === 'go')).toEqual([{ t: 'go', area: 'pool' }, { t: 'swim', lane: 3, stroke: 'back' }])
 })
 
 test('someone who was resting does not start swimming after a drop', () => {
@@ -110,6 +114,54 @@ test('someone who was resting does not start swimming after a drop', () => {
   last().open()
   welcome()
   expect(last().sent.some((m) => m.t === 'swim')).toBe(false)
+})
+
+test('friends changing place or clothes are mirrored', () => {
+  last().open()
+  welcome(person('a'))
+  const look: Look = { ...LOOK, cap: { style: 2, color: '#ffffff' } }
+  last().get({ t: 'went', id: 'a', area: 'shower', act: stand })
+  last().get({ t: 'look', id: 'a', look })
+  expect(state.players.get('a')).toMatchObject({ area: 'shower', look })
+})
+
+test('the ball is mirrored', () => {
+  last().open()
+  welcome(person('a'))
+  expect(state.ball).toEqual(BALL)
+  last().get({ t: 'ball', ball: { holder: 'a' } })
+  expect(state.ball).toEqual({ holder: 'a' })
+})
+
+test('a dropped swimmer gets the kickboard back', () => {
+  last().open()
+  welcome()
+  last().get({ t: 'went', id: 'me', area: 'pool', act: stand })
+  last().get({ t: 'act', id: 'me', act: { ...swim, board: true } })
+  last().end(1006)
+  vi.advanceTimersByTime(1000)
+  last().open()
+  welcome()
+  expect(last().sent.map((m) => m.t).filter((t) => ['go', 'board', 'swim'].includes(t))).toEqual(['go', 'board', 'swim'])
+})
+
+test('leaving the pool ends the swim', () => {
+  last().open()
+  welcome()
+  last().get({ t: 'act', id: 'me', act: swim })
+  last().get({ t: 'went', id: 'me', area: 'plaza', act: { ...stand, t0: 900 } })
+  expect(ended.at(-1)).toEqual([swim, 900])
+})
+
+test('the outfit chosen in the locker room survives a reconnect', () => {
+  last().open()
+  welcome()
+  const look: Look = { ...LOOK, suit: { style: 1, color: '#abcdef' } }
+  conn.send({ t: 'look', look })
+  last().end(1006)
+  vi.advanceTimersByTime(1000)
+  last().open()
+  expect(last().sent[0].look).toEqual(look)
 })
 
 test('reports my finished acts, ending a dropped one when the server was last heard', () => {

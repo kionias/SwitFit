@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { type Act, type SwimAct, TRACKS, joinSwim, startMove, startSwim } from '../shared/motion'
+import { type Act, type Ball, REACH, type SwimAct, TRACKS, ballAt, joinSwim, sample, spawn, startDive, startMove, startSwim, throwBall, withBoard } from '../shared/motion'
 import { CAPACITY, type ClientMsg, type ErrorCode, type Player, type ServerMsg, parseClientMsg } from '../shared/protocol'
 
 /** Lives in the socket attachment, so it survives hibernation and disappears with the connection. */
@@ -12,6 +12,8 @@ const SILENT_MS = 150_000
 const RATE_WINDOW_MS = 10_000
 const RATE_LIMIT = 20
 const FLOOD_LIMIT = 60
+const BALL_SPOT = { x: -8.9, z: -2.2 }
+const REST: Ball = { from: BALL_SPOT, to: BALL_SPOT, t0: 0 }
 
 export class Room extends DurableObject<Cloudflare.Env> {
   private rates = new WeakMap<WebSocket, { since: number; count: number }>()
@@ -41,7 +43,21 @@ export class Room extends DurableObject<Cloudflare.Env> {
     if (msg.t === 'join') return info.player ? this.fail(ws, 'bad-request') : this.join(ws, info, msg)
     if (!info.player) return this.fail(ws, 'bad-request')
     if (msg.t === 'say') return this.broadcast({ t: 'say', id: info.player.id, n: msg.n })
-    this.act(ws, info as Member['info'], msg)
+    const member = info as Member['info']
+    if (msg.t === 'look') {
+      this.update(ws, member, { look: msg.look })
+      return this.broadcast({ t: 'look', id: info.player.id, look: msg.look })
+    }
+    if (msg.t === 'go') {
+      const { area } = msg
+      const there = this.members().filter((m) => m.ws !== ws && m.info.player.area === area).length
+      const act = spawn(area, there, Date.now())
+      this.letGo(info.player)
+      this.update(ws, member, { area, act })
+      return this.broadcast({ t: 'went', id: info.player.id, area, act })
+    }
+    if (msg.t === 'grab' || msg.t === 'throw') return this.play(ws, member, msg)
+    this.act(ws, member, msg)
   }
 
   webSocketClose(ws: WebSocket) {
@@ -72,26 +88,32 @@ export class Room extends DurableObject<Cloudflare.Env> {
       return this.drop(ws, 4001, 'room full')
     }
     const now = Date.now()
-    const spot = { x: -9.5, z: 2 + (others.length % 10) * 2 }
+    const there = others.filter((m) => m.info.player.area === 'plaza').length
     const player: Player = {
-      id: crypto.randomUUID(), name: msg.name, look: msg.look, act: { k: 'move', from: spot, to: spot, t0: now },
+      id: crypto.randomUUID(), name: msg.name, look: msg.look, area: 'plaza', act: spawn('plaza', there, now),
     }
     ws.serializeAttachment({ ...info, clientId: msg.clientId, player } satisfies Info)
-    this.send(ws, { t: 'welcome', id: player.id, now, players: [...others.map((m) => m.info.player), player] })
+    // Whoever held it may have vanished without a close event.
+    const { ball } = this
+    if ('holder' in ball && !others.some((m) => m.info.player.id === ball.holder)) this.setBall(REST)
+    this.send(ws, { t: 'welcome', id: player.id, now, players: [...others.map((m) => m.info.player), player], ball: this.ball })
     for (const m of others) this.send(m.ws, { t: 'joined', player })
   }
 
-  private act(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'move' | 'swim' | 'with' }>) {
+  private act(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'move' | 'swim' | 'with' | 'board' }>) {
     const now = Date.now()
     const { player } = info
+    if (player.area !== 'pool' && (msg.t !== 'move' || player.area !== 'plaza')) return this.fail(ws, 'wrong-place')
     let act: Act
     if (msg.t === 'move') {
-      act = startMove(player.act, msg.to, now)
+      act = startMove(player.act, msg.to, now, player.area)
+    } else if (msg.t === 'board') {
+      act = withBoard(player.act, msg.on, now)
     } else if (msg.t === 'swim') {
       const stay = player.act.k === 'swim' && player.act.lane === msg.lane
       const track = stay ? (player.act as SwimAct).track : this.freeTrack(msg.lane, 2, player.id)
       if (track === undefined) return this.fail(ws, 'lane-full')
-      act = startSwim(player.act, msg.lane, track, msg.stroke, now)
+      act = (msg.dive ? startDive : startSwim)(player.act, msg.lane, track, msg.stroke, now)
     } else {
       const friend = this.members().find((m) => m.info.player.id === msg.id)?.info.player
       if (!friend || friend.id === player.id || friend.act.k !== 'swim') return this.fail(ws, 'not-swimming')
@@ -99,8 +121,52 @@ export class Room extends DurableObject<Cloudflare.Env> {
       if (track === undefined) return this.fail(ws, 'lane-full')
       act = joinSwim(player.act, friend.act, track, now)
     }
-    ws.serializeAttachment({ ...info, player: { ...player, act } } satisfies Info)
+    // Swimming and holding a board both need the hands.
+    if (act.k === 'swim' || act.board) this.letGo(player)
+    this.update(ws, info, { act })
     this.broadcast({ t: 'act', id: player.id, act })
+  }
+
+  private play(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'grab' | 'throw' }>) {
+    const { player } = info
+    if (player.area !== 'pool') return this.fail(ws, 'wrong-place')
+    const now = Date.now()
+    const { ball } = this
+    const pose = sample(player.act, now)
+    if (msg.t === 'throw') {
+      if ('holder' in ball && ball.holder === player.id) return this.setBall(throwBall({ x: pose.x, z: pose.z }, msg.to, now))
+      return this.fail(ws, 'too-far')
+    }
+    const at = 'holder' in ball ? null : ballAt(ball, now)
+    if (!at || player.act.k === 'swim' || Math.hypot(at.x - pose.x, at.z - pose.z) > REACH) return this.fail(ws, 'too-far')
+    if (player.act.board) {
+      const act = withBoard(player.act, false, now)
+      this.update(ws, info, { act })
+      this.broadcast({ t: 'act', id: player.id, act })
+    }
+    this.setBall({ holder: player.id })
+  }
+
+  /** Stored, because a sleeping server forgets its memory while people keep playing. */
+  private get ball(): Ball {
+    return this.ctx.storage.kv.get<Ball>('ball') ?? REST
+  }
+
+  private setBall(ball: Ball) {
+    this.ctx.storage.kv.put('ball', ball)
+    this.broadcast({ t: 'ball', ball })
+  }
+
+  private letGo(player: Player) {
+    const { ball } = this
+    if (!('holder' in ball) || ball.holder !== player.id) return
+    const now = Date.now()
+    const { x, z } = sample(player.act, now)
+    this.setBall(throwBall({ x, z }, { x, z }, now))
+  }
+
+  private update(ws: WebSocket, info: Member['info'], change: Partial<Player>) {
+    ws.serializeAttachment({ ...info, player: { ...info.player, ...change } } satisfies Info)
   }
 
   /** The free track closest to `near`; lower tracks win ties. */
@@ -129,7 +195,9 @@ export class Room extends DurableObject<Cloudflare.Env> {
     } catch {
       // Already closed.
     }
-    if (info?.player) this.broadcast({ t: 'left', id: info.player.id })
+    if (!info?.player) return
+    this.letGo(info.player)
+    this.broadcast({ t: 'left', id: info.player.id })
   }
 
   private countMessage(ws: WebSocket): number {
