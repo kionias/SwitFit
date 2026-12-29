@@ -8,8 +8,8 @@ import { textured } from './texture'
 
 const EDGE = PLAZA_R + 1.2
 const HALLS = [
-  { text: 'SwimFit 헬스장', angle: HALL_ANGLE.gym, door: DOORS['gym-locker'], wall: '#ffe3d3', roof: '#ff9d7c', color: '#b5472f', beacon: '#ff8a5c' },
-  { text: 'SwimFit 요가원', angle: HALL_ANGLE.yoga, door: DOORS['yoga-locker'], wall: '#e9e4fb', roof: '#a493e0', color: '#5c489e', beacon: '#8a76cf' },
+  { text: 'SwitFit 헬스장', angle: HALL_ANGLE.gym, door: DOORS['gym-locker'], wall: '#ffe3d3', roof: '#ff9d7c', color: '#b5472f', beacon: '#ff8a5c' },
+  { text: 'SwitFit 요가원', angle: HALL_ANGLE.yoga, door: DOORS['yoga-locker'], wall: '#e9e4fb', roof: '#a493e0', color: '#5c489e', beacon: '#8a76cf' },
 ]
 const PATHS = [0, ...HALLS.map((b) => b.angle)]
 
@@ -245,7 +245,7 @@ export const Plaza = memo(function Plaza({ onFloor, onSit }: Props) {
           <mesh position={[0, 1.35, 0.03]}><planeGeometry args={[2.95, 2.7]} /><meshBasicMaterial map={hall} toneMapped={false} /></mesh>
           <group position={[0, 2.86, 1.62]}><Sign text="입구" width={1.7} color="#c8432f" /></group>
           {[-4.1, 4.1].map((x) => <mesh key={x} position={[x, 1.9, 0.03]} material={glass}><planeGeometry args={[3, 2]} /></mesh>)}
-          <group position={[0, 4.75, 0.45]}><Sign text="SwimFit 수영장" width={4.6} /></group>
+          <group position={[0, 4.75, 0.45]}><Sign text="SwitFit 수영장" width={4.6} /></group>
         </group>
       </Occluder>
       {HALLS.map((b, i) => (

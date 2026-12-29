@@ -264,7 +264,7 @@ function Shell({ area, onFloor }: { area: HallArea; onFloor: (p: Point) => void 
         </Occluder>
       )))}
       {[-1, 1].flatMap((s) => [-1, 1].map((e) => <Occluder key={`${s},${e}`}><mesh geometry={plant} material={painted} position={[s * (w - 0.55), DECK_Y, e * (d - 0.5)]} scale={1.1} castShadow receiveShadow /></Occluder>))}
-      <group position={[0, DECK_Y + 3.3, 0.06 - d]}><Sign text={area === 'gym' ? 'SwimFit 헬스장' : 'SwimFit 요가원'} width={3.4} color={area === 'gym' ? '#b5472f' : '#5c489e'} /></group>
+      <group position={[0, DECK_Y + 3.3, 0.06 - d]}><Sign text={area === 'gym' ? 'SwitFit 헬스장' : 'SwitFit 요가원'} width={3.4} color={area === 'gym' ? '#b5472f' : '#5c489e'} /></group>
     </>
   )
 }
