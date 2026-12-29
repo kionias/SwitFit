@@ -59,8 +59,15 @@ h2 { margin: 0; font-size: 1.15rem; }
 .products span { width: 16px; height: 12px; border: 3px solid; border-radius: 7px; outline: 2px solid; }
 .dressing .parts { margin-top: 10px; }
 .dressing fieldset + .choices { margin-top: 8px; }
-.free-color { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-weight: 600; cursor: pointer; }
-.free-color input { width: 44px; height: 30px; padding: 2px; border: 2px solid #ffd9cd; border-radius: 12px; background: #fff; cursor: pointer; }
+.dressing .free-color { display: flex; align-items: center; gap: 8px; margin: 8px auto 0; }
+.free-color i { width: 30px; height: 18px; border: 2px solid #fff; border-radius: 9px; }
+.picker { display: grid; gap: 8px; margin-top: 8px; padding: 10px; border: 2px solid #ffd9cd; border-radius: 16px; }
+.picker i { height: 24px; border: 2px solid #ffd9cd; border-radius: 12px; }
+.picker label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.picker input { flex: 1; min-width: 0; height: 14px; appearance: none; border: 1px solid #b9a9a3; border-radius: 7px; cursor: pointer; }
+.picker input::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; border: 3px solid #7a3426; border-radius: 50%; background: #fff; }
+.picker input::-moz-range-thumb { width: 14px; height: 14px; border: 3px solid #7a3426; border-radius: 50%; background: #fff; }
+.picker .next { margin-top: 0; }
 .dressing .help { text-align: center; font-size: 0.78rem; }
 .next { margin-top: 12px; }
 .dressing .next .accent { background: #1b5f8c; color: #fff; }
