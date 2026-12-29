@@ -4,9 +4,11 @@ import {
   type Bone, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, MathUtils, Matrix4, type Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Shape, Skeleton, type SkinnedMesh, Sphere, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector2, Vector3,
 } from 'three'
 import type { HallArea } from '../../shared/motion'
-import { type Look, NO_BAND, type Outfit } from '../../shared/protocol'
+import { CAP_INKS, type Look, NO_BAND, type Outfit } from '../../shared/protocol'
+import { capInk } from '../colors'
 import type { Muscle } from '../exercises'
 import type { Street } from '../street'
+import { capArt } from './capArt'
 import { type Frame, HEAD_Y, type Joint, LIMB_SCALE, LIMBS, eyesShut, headAt, joint, pose } from './figure'
 import { box, calm, canvasTexture, once, painted } from './kit'
 import { model, part, turned } from './shapes'
@@ -887,6 +889,7 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
     )
   }
   const decor = capDecor[look.cap.style]
+  const art = outfit === 'swim' && look.cap.pattern ? capArt(look.cap.pattern) : null
   return (
     <>
       <mesh geometry={wear ? slimTorso : geo.torso} material={mat.skin} castShadow={!wear} />
@@ -918,6 +921,7 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
           <>
             <group rotation-x={-0.26} scale={[1.035, 0.96, 0.985]}>
               <Cloth shape={cap} color={look.cap.color} roughness={0.3} />
+              {art && <mesh geometry={art.shape}><meshStandardMaterial map={art.map} color={look.cap.pattern! > CAP_INKS ? '#ffffff' : capInk(look.cap)} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-2} roughness={0.35} /></mesh>}
               {decor && <mesh geometry={decor} material={painted} />}
             </group>
             <Goggles look={look.goggles} />

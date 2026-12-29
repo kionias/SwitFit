@@ -9,6 +9,9 @@ export const GOGGLE_STYLES = 7
 export const SUIT_STYLES = 8
 /** Plain, then what `printed` in src/scene/texture.ts can draw. */
 export const PATTERNS = 7
+/** Caps have patterns of their own: plain, then `CAP_INKS` in one colour of choice, then pictures. */
+export const CAP_INKS = 6
+export const CAP_PATTERNS = CAP_INKS + 12
 /** How many kinds of each thing there are to wear. */
 export const OUTFIT_STYLES: Record<HallArea, { top: number; bottom: number; feet: number }> = { gym: { top: 7, bottom: 6, feet: 7 }, yoga: { top: 7, bottom: 6, feet: 3 } }
 /** Machines in the gym, and poses in the yoga room. */
@@ -23,7 +26,7 @@ type Item = { style: number; color: string }
 export type Goggles = Item & { strap?: string; lens?: string; mirror?: true }
 /** `accent` colours the pattern, the lower half of a suit in two pieces, the tights under shorts, and the soles of shoes. */
 export type Suit = Item & { accent?: string; pattern?: number }
-export type Look = { gender: 'm' | 'f'; suit: Suit; cap: Item; goggles: Goggles; fins: { color: string; tip: string } }
+export type Look = { gender: 'm' | 'f'; suit: Suit; cap: Suit; goggles: Goggles; fins: { color: string; tip: string } }
 /** Clothes for the gym or yoga; `feet` are shoes in one and socks in the other. Not part of `Look`, or joining would exceed MAX_MESSAGE. */
 export type Outfit = { top: Suit; bottom: Suit; feet: Suit; band: Item }
 /** `band.style` of somebody without a headband. */
@@ -76,9 +79,9 @@ const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f
 const parseItem = (v: any, styles = STYLES): Item | null =>
   isIndex(v?.style, styles) && isColor(v.color) ? { style: v.style, color: v.color } : null
 
-function parseSuit(v: any, styles: number): Suit | null {
+function parseSuit(v: any, styles: number, patterns = PATTERNS): Suit | null {
   const item = parseItem(v, styles)
-  if (!item || (v.accent !== undefined && !isColor(v.accent)) || (v.pattern !== undefined && !isIndex(v.pattern, PATTERNS))) return null
+  if (!item || (v.accent !== undefined && !isColor(v.accent)) || (v.pattern !== undefined && !isIndex(v.pattern, patterns))) return null
   return { ...item, ...(v.accent && { accent: v.accent }), ...(v.pattern && { pattern: v.pattern }) }
 }
 function parseGoggles(v: any): Goggles | null {
@@ -88,7 +91,7 @@ function parseGoggles(v: any): Goggles | null {
 }
 
 export function parseLook(v: any): Look | null {
-  const [suit, cap, goggles] = [parseSuit(v?.suit, SUIT_STYLES), parseItem(v?.cap), parseGoggles(v?.goggles)]
+  const [suit, cap, goggles] = [parseSuit(v?.suit, SUIT_STYLES), parseSuit(v?.cap, STYLES, CAP_PATTERNS), parseGoggles(v?.goggles)]
   if ((v?.gender !== 'm' && v?.gender !== 'f') || !suit || !cap || !goggles || !isColor(v.fins?.color) || !isColor(v.fins.tip)) return null
   return { gender: v.gender, suit, cap, goggles, fins: { color: v.fins.color, tip: v.fins.tip } }
 }

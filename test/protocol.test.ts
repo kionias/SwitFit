@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { COUNT, GOGGLE_STYLES, MAX_MESSAGE, MAX_SAY, PATTERNS, SUIT_STYLES, NO_BAND, OUTFIT_STYLES, PLAIN_BOTTOM, SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, parseOutfit, roomFromPath } from '../shared/protocol'
-import { GOGGLES, SWIMSUITS, WARDROBE } from '../src/colors'
+import { CAP_PATTERNS, COUNT, GOGGLE_STYLES, MAX_MESSAGE, MAX_SAY, PATTERNS, SUIT_STYLES, NO_BAND, OUTFIT_STYLES, PLAIN_BOTTOM, SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, parseOutfit, roomFromPath } from '../shared/protocol'
+import { CAPS, GOGGLES, SWIMSUITS, WARDROBE } from '../src/colors'
 
 const clientId = '3f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3d'
 const item = (style: number, color = '#12abef') => ({ style, color })
 const look = { gender: 'f', suit: item(2), cap: item(0), goggles: item(1), fins: { color: '#c62f9b', tip: '#ffffff' } }
-const custom = { ...look, suit: { ...item(SUIT_STYLES - 1), accent: '#43505c', pattern: PATTERNS - 1 }, goggles: { ...item(1), strap: '#ffffff', lens: '#ffc93c', mirror: true } }
+const custom = { ...look, suit: { ...item(SUIT_STYLES - 1), accent: '#43505c', pattern: PATTERNS - 1 }, cap: { ...item(2), accent: '#43505c', pattern: CAP_PATTERNS - 1 }, goggles: { ...item(1), strap: '#ffffff', lens: '#ffc93c', mirror: true } }
 const join = { t: 'join', name: '민지', look, clientId }
 const fancy = (area: 'gym' | 'yoga') => {
   const last = (key: 'top' | 'bottom' | 'feet') => ({ ...item(OUTFIT_STYLES[area][key] - 1), accent: '#ffffff', pattern: PATTERNS - 1 })
@@ -51,7 +51,7 @@ describe('parseClientMsg', () => {
     null, [], 'x', { t: 'nope' }, { t: '__proto__' },
     { ...join, name: '  ' }, { ...join, name: 3 }, { ...join, clientId: 'me' },
     { ...join, look: { cap: 0, suit: 7 } }, { ...join, look: null },
-    { t: 'look', look: { ...look, gender: 'x' } }, { t: 'look', look: { ...look, cap: item(3) } },
+    { t: 'look', look: { ...look, gender: 'x' } }, { t: 'look', look: { ...look, cap: item(3) } }, { t: 'look', look: { ...look, cap: { ...item(0), pattern: CAP_PATTERNS } } }, { t: 'look', look: { ...look, cap: { ...item(0), accent: 'red' } } },
     { t: 'look', look: { ...look, suit: item(0, 'red') } }, { t: 'look', look: { ...look, suit: item(0, '#fff;x') } },
     { t: 'look', look: { ...look, goggles: undefined } }, { t: 'look', look: { ...look, goggles: item(GOGGLE_STYLES) } }, { t: 'look', look: { ...look, suit: item(SUIT_STYLES) } }, { t: 'look', look: { ...look, suit: { ...item(0), pattern: PATTERNS } } }, { t: 'look', look: { ...look, suit: { ...item(0), accent: 'blue' } } }, { t: 'look', look: { ...look, goggles: { ...item(0), lens: 'red' } } }, { t: 'look', look: { ...look, goggles: { ...item(0), mirror: 1 } } }, { t: 'look', look: { ...look, fins: undefined } }, { t: 'look', look: { ...look, fins: { color: '#c62f9b', tip: 'white' } } }, { t: 'go', area: 'roof' }, { t: 'go' }, { t: 'go', area: 'toString' },
     { t: 'wear', area: 'pool', outfit }, { t: 'wear', area: 'gym' }, { t: 'wear', area: 'gym', outfit: { ...outfit, feet: item(OUTFIT_STYLES.gym.feet) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, feet: item(OUTFIT_STYLES.yoga.feet) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, top: item(OUTFIT_STYLES.yoga.top) } }, { t: 'wear', area: 'gym', outfit: { ...outfit, top: { ...item(0), accent: 'red' } } }, { t: 'wear', area: 'gym', outfit: { ...outfit, band: item(NO_BAND + 1) } }, { t: 'wear', area: 'gym', outfit: { ...outfit, bottom: item(OUTFIT_STYLES.gym.bottom) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, band: item(0, 'red') } },
@@ -84,7 +84,8 @@ describe('parseClientMsg', () => {
     expect(parse({ t: 'wear', area: 'gym', outfit: { ...outfit, evil: 1, top: { ...item(0), evil: 1 } } })).toEqual({ t: 'wear', area: 'gym', outfit })
   })
 
-  test('every ready-made swimsuit and pair of goggles can be worn', () => {
+  test('every ready-made swimsuit, cap, and pair of goggles can be worn', () => {
+    for (const { name, ...cap } of CAPS) expect(parseLook({ ...look, cap }), name).toMatchObject({ cap })
     for (const gender of ['m', 'f'] as const) for (const { name, ...suit } of SWIMSUITS[gender]) expect(parseLook({ ...look, gender, suit }), name).toMatchObject({ suit })
     for (const area of ['gym', 'yoga'] as const) for (const [key, all] of Object.entries(WARDROBE[area])) for (const { name, ...one } of all) {
       expect(parseOutfit({ ...outfit, [key]: one }, area), name).toMatchObject({ [key]: one })
