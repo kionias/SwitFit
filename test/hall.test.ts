@@ -3,7 +3,7 @@ import {
   type MoveAct, type Point, DOORS, FOUNTAIN_R, HALL, PLAZA_R, SPOTS, YOGA_TURN, freeSpot, moveMs, sample, spawn, startMove, startUse,
 } from '../shared/motion'
 import { CAPACITY } from '../shared/protocol'
-import { trainerAt } from '../src/staff'
+import { TRAINERS } from '../src/staff'
 
 const inHall = (p: Point) => Math.abs(p.x) <= HALL.halfWidth && Math.abs(p.z) <= HALL.halfDepth
 
@@ -95,10 +95,13 @@ test.each(['gym', 'yoga'] as const)('thirty arrivals in the %s stand apart on fr
   expect(HALL.halfWidth).toBeGreaterThan(5)
 })
 
-test('the trainer never walks through a machine', () => {
+test('the two trainers never walk through a machine or each other', () => {
   for (let t = 0; t < 200_000; t += 100) {
-    const p = trainerAt(t)
-    expect(inMachine(p)).toBe(false)
-    expect(inHall(p)).toBe(true)
+    const both = TRAINERS.map((at) => at(t))
+    for (const p of both) {
+      expect(inMachine(p)).toBe(false)
+      expect(inHall(p)).toBe(true)
+    }
+    expect(Math.hypot(both[0].x - both[1].x, both[0].z - both[1].z)).toBeGreaterThan(1)
   }
 })

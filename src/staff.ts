@@ -42,10 +42,15 @@ function patrol(round: Point[], facing: (from: Point) => number): (now: number) 
     return { ...round[0], heading: 0, moving: false }
   }
 }
-/** While pausing the coach faces the water. */
-export const coachAt = patrol(ROUND, (from) => Math.atan2(-from.x, 8 - from.z))
-/** The trainer keeps to the corridor and aisles, and faces the entrance while pausing. */
-export const trainerAt = patrol([[0, 7.9], [0, 5.1], [3, 5.1], [0, 5.1], [0, 2.1], [-3, 2.1], [0, 2.1], [0, -0.9]].map(([x, z]) => ({ x, z })), () => 0)
+/** The second coach keeps to the other side of the pool, short of the lifeguard's chair. */
+const FAR_SIDE: Point[] = [0.2, 5, 10, 5].map((z) => ({ x: 8.75, z }))
+/** While pausing the coaches face the water. */
+export const COACHES = [ROUND, FAR_SIDE].map((round) => patrol(round, (from) => Math.atan2(-from.x, 8 - from.z)))
+/** The trainers keep to the corridor and aisles, one in the front half and one behind, and face the entrance while pausing. */
+export const TRAINERS = [
+  [[0, 7.9], [0, 5.1], [3, 5.1], [0, 5.1]],
+  [[0, 2.1], [-3, 2.1], [0, 2.1], [0, -0.9], [3, -0.9], [0, -0.9]],
+].map((round) => patrol(round.map(([x, z]) => ({ x, z })), () => 0))
 
 export type Order = { slot: number; stroke: Stroke; board: boolean; meters: number }
 

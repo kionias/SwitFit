@@ -3,7 +3,12 @@ import { type Act, type Area, type Ball, GEAR, type Gear, type HallArea, type Po
 export const CAPACITY = 30
 export const MAX_MESSAGE = 512
 export const MAX_NAME = 10
+export const MAX_SAY = 40
 const STYLES = 3
+export const GOGGLE_STYLES = 7
+export const SUIT_STYLES = 8
+/** Plain, then what `printed` in src/scene/texture.ts can draw. */
+export const PATTERNS = 6
 /** Machines in the gym, and poses in the yoga room. */
 export const COUNT = 30
 const AREAS: readonly Area[] = ['plaza', 'locker', 'shower', 'pool', 'gym-locker', 'gym', 'yoga-locker', 'yoga']
@@ -12,7 +17,11 @@ export const SAYINGS: readonly string[] = [
 ]
 
 type Item = { style: number; color: string }
-export type Look = { gender: 'm' | 'f'; suit: Item; cap: Item; goggles: Item; fins: { color: string; tip: string } }
+/** `color` is the frame. Without the rest, as in profiles from before, the strap matches it and the lens is the usual one of that style. */
+export type Goggles = Item & { strap?: string; lens?: string; mirror?: true }
+/** `accent` colours the pattern, and the lower half of a suit in two pieces. */
+export type Suit = Item & { accent?: string; pattern?: number }
+export type Look = { gender: 'm' | 'f'; suit: Suit; cap: Item; goggles: Goggles; fins: { color: string; tip: string } }
 /** Clothes for the gym or yoga; `feet` are shoes in one and socks in the other. Not part of `Look`, or joining would exceed MAX_MESSAGE. */
 export type Outfit = { top: Item; bottom: Item; feet: Item; band: Item }
 /** `band.style` of somebody without a headband. */
@@ -33,6 +42,7 @@ export type ClientMsg =
   | { t: 'throw'; to: Point }
   | { t: 'with'; id: string }
   | { t: 'say'; n: number }
+  | { t: 'say'; text: string }
   | { t: 'time'; c: number }
 export type ErrorCode = 'bad-request' | 'room-full' | 'lane-full' | 'not-swimming' | 'wrong-place' | 'too-far' | 'busy'
 export type ServerMsg =
@@ -45,6 +55,7 @@ export type ServerMsg =
   | { t: 'look'; id: string; look: Look }
   | { t: 'wear'; id: string; area: HallArea; outfit: Outfit }
   | { t: 'say'; id: string; n: number }
+  | { t: 'say'; id: string; text: string }
   | { t: 'time'; c: number; now: number }
   | { t: 'error'; code: ErrorCode }
 
@@ -52,8 +63,9 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const CODE_CHARS = 'abcdefghijklmnopqrstuvwxyz234567'
 
 /** Also strips letters that render as nothing, such as the Hangul filler. */
-export const cleanName = (raw: string) =>
-  [...raw.replace(/[\p{C}\u115F\u1160\u2800\u3164\uFFA0]/gu, '').trim()].slice(0, MAX_NAME).join('').trim()
+export const cleanText = (raw: string, max: number) =>
+  [...raw.replace(/[\p{C}\u115F\u1160\u2800\u3164\uFFA0]/gu, '').trim()].slice(0, max).join('').trim()
+export const cleanName = (raw: string) => cleanText(raw, MAX_NAME)
 
 const isIndex = (v: unknown, size: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < size
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -62,8 +74,19 @@ const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f
 const parseItem = (v: any, styles = STYLES): Item | null =>
   isIndex(v?.style, styles) && isColor(v.color) ? { style: v.style, color: v.color } : null
 
+function parseSuit(v: any): Suit | null {
+  const item = parseItem(v, SUIT_STYLES)
+  if (!item || (v.accent !== undefined && !isColor(v.accent)) || (v.pattern !== undefined && !isIndex(v.pattern, PATTERNS))) return null
+  return { ...item, ...(v.accent && { accent: v.accent }), ...(v.pattern && { pattern: v.pattern }) }
+}
+function parseGoggles(v: any): Goggles | null {
+  const item = parseItem(v, GOGGLE_STYLES)
+  if (!item || [v.strap, v.lens].some((c) => c !== undefined && !isColor(c)) || (v.mirror !== undefined && v.mirror !== true)) return null
+  return { ...item, ...(v.strap && { strap: v.strap }), ...(v.lens && { lens: v.lens }), ...(v.mirror && { mirror: true }) }
+}
+
 export function parseLook(v: any): Look | null {
-  const [suit, cap, goggles] = [parseItem(v?.suit), parseItem(v?.cap), parseItem(v?.goggles)]
+  const [suit, cap, goggles] = [parseSuit(v?.suit), parseItem(v?.cap), parseGoggles(v?.goggles)]
   if ((v?.gender !== 'm' && v?.gender !== 'f') || !suit || !cap || !goggles || !isColor(v.fins?.color) || !isColor(v.fins.tip)) return null
   return { gender: v.gender, suit, cap, goggles, fins: { color: v.fins.color, tip: v.fins.tip } }
 }
@@ -116,6 +139,10 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
     case 'with':
       return typeof m.id === 'string' ? { t: 'with', id: m.id } : null
     case 'say':
+      if (typeof m.text === 'string') {
+        const text = cleanText(m.text, MAX_SAY)
+        return text ? { t: 'say', text } : null
+      }
       return isIndex(m.n, SAYINGS.length) ? { t: 'say', n: m.n } : null
     case 'time':
       return isNumber(m.c) ? { t: 'time', c: m.c } : null

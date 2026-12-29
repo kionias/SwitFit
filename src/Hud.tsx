@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { type Area, type Gear, type HallArea, type Stroke, inUse, isHall } from '../shared/motion'
-import { CAPACITY, type Player, SAYINGS } from '../shared/protocol'
+import { CAPACITY, MAX_SAY, type Player, SAYINGS, cleanText } from '../shared/protocol'
 import { EXERCISES, MUSCLES } from './exercises'
 import type { RoomState } from './net'
 import { type DayRecord, type createRecorder, pacePer100, totalMeters } from './records'
@@ -56,12 +56,14 @@ type Props = {
   onDive: () => void
   onBall: () => void
   onGo: (area: Area) => void
-  onSay: (n: number) => void
+  /** The number of a set greeting, or typed words. */
+  onSay: (what: number | string) => void
   onWith: (id: string) => void
 }
 
 export function Hud({ state, me, area, holding, coach, goal, onUse, seated, onSit, stroke, notice, recorder, sound, picked, onPicked, say, onStroke, onRest, onGear, onDive, onBall, onGo, onSay, onWith }: Props) {
   const [panel, setPanel] = useState<Panel>(null)
+  const [words, setWords] = useState('')
   const [muted, setMuted] = useState(sound.muted)
   // Face up, a front snorkel would only fill with water; it comes back with the next stroke.
   const faceUp = (me?.act.k === 'swim' ? me.act.stroke : stroke) === 'back'
@@ -137,6 +139,17 @@ export function Hud({ state, me, area, holding, coach, goal, onUse, seated, onSi
       )}
       {panel === 'say' && (
         <section className="panel sayings" aria-label="인사">
+          <form onSubmit={(e) => {
+            e.preventDefault()
+            const text = cleanText(words, MAX_SAY)
+            if (!text) return
+            onSay(text)
+            setWords('')
+            setPanel(null)
+          }}>
+            <input aria-label="직접 쓰는 인사" placeholder="하고 싶은 말을 써 보세요" maxLength={MAX_SAY} autoComplete="off" enterKeyHint="send" value={words} onChange={(e) => setWords(e.target.value)} />
+            <button className="accent" disabled={!me || !cleanText(words, MAX_SAY)}>보내기</button>
+          </form>
           {SAYINGS.map((s, i) => <button key={s} onClick={() => { onSay(i); setPanel(null) }}>{s}</button>)}
         </section>
       )}

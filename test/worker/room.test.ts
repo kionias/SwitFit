@@ -403,6 +403,9 @@ describe('swimming', () => {
     const b = await enter()
     a.send({ t: 'say', n: 4 })
     expect(await b.next('say')).toEqual({ t: 'say', id: a.id, n: 4 })
+    a.send({ t: 'say', text: '반가워 <b>!' })
+    await until(() => b.all('say').length === 2)
+    expect(b.all('say')[1]).toEqual({ t: 'say', id: a.id, text: '반가워 <b>!' })
   })
 })
 

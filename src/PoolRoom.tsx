@@ -282,7 +282,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
         onDive={() => dive(nearestLane())}
         onBall={holding ? throwAhead : fetchBall}
         onGo={go}
-        onSay={(n) => conn?.send({ t: 'say', n })}
+        onSay={(what) => conn?.send(typeof what === 'string' ? { t: 'say', text: what } : { t: 'say', n: what })}
         onWith={(id) => conn?.send({ t: 'with', id })}
       />
     </>

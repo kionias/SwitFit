@@ -6,7 +6,8 @@ export type RoomState = {
   selfId: string | null
   players: ReadonlyMap<string, Player>
   /** Player id to index in SAYINGS. */
-  sayings: ReadonlyMap<string, number>
+  /** What each friend is saying: the number of a set greeting, or typed words. */
+  sayings: ReadonlyMap<string, number | string>
   ball: Ball | null
   /** A new object for every error, so repeated errors are shown again. */
   error: { code: ErrorCode } | null
@@ -18,6 +19,7 @@ const PING_MS = 20_000
 const SILENT_MS = 90_000
 const SYNC_MS = 300_000
 const SAY_MS = 4_000
+const TYPED_MS = 7_000
 const MAX_RETRY_MS = 15_000
 
 export function connectRoom(opts: {
@@ -121,8 +123,8 @@ export function connectRoom(opts: {
         break
       case 'say':
         clearTimeout(sayTimers.get(m.id))
-        sayTimers.set(m.id, setTimeout(() => hush(m.id), SAY_MS))
-        set({ sayings: new Map(state.sayings).set(m.id, m.n) })
+        sayTimers.set(m.id, setTimeout(() => hush(m.id), 'text' in m ? TYPED_MS : SAY_MS))
+        set({ sayings: new Map(state.sayings).set(m.id, 'text' in m ? m.text : m.n) })
         break
       case 'time': {
         const received = Date.now()

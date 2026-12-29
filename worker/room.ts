@@ -42,7 +42,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
     if (!info) return
     if (msg.t === 'join') return info.player ? this.fail(ws, 'bad-request') : this.join(ws, info, msg)
     if (!info.player) return this.fail(ws, 'bad-request')
-    if (msg.t === 'say') return this.broadcast({ t: 'say', id: info.player.id, n: msg.n })
+    if (msg.t === 'say') return this.broadcast({ ...msg, id: info.player.id })
     const member = info as Member['info']
     if (msg.t === 'look') {
       this.update(ws, member, { look: msg.look })

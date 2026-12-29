@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useState } from 'react'
 import type { HallArea } from '../shared/motion'
-import { type Look, NO_BAND, type Outfit } from '../shared/protocol'
-import { PRESETS } from './colors'
+import { type Goggles, type Look, NO_BAND, type Outfit, type Suit } from '../shared/protocol'
+import { GOGGLES, PRESETS, SWIMSUITS } from './colors'
 import { type Part, type Wash, scrub, toggleWater, washAt } from './shower'
 
 function ColorField({ label, name, value, onChange }: { label: string; name: string; value: string; onChange: (hex: string) => void }) {
@@ -24,10 +24,10 @@ type Tab<K> = [key: K, name: string, styles?: string[]]
 type Worn = { style?: number; color: string }
 type DresserProps<K extends string> = {
   title: string; tabs: Tab<K>[]; worn: Record<K, Worn>; onChange: (key: K, patch: Partial<Worn>) => void
-  more?: (tab: K) => ReactNode; onDone: () => void; onBack: () => void
+  more?: (tab: K) => ReactNode; /** Instead of the one colour. */ own?: (tab: K) => ReactNode; onDone: () => void; onBack: () => void
 }
 /** Shapes and colours for one thing to wear at a time. */
-function Dresser<K extends string>({ title, tabs, worn, onChange, more, onDone, onBack }: DresserProps<K>) {
+function Dresser<K extends string>({ title, tabs, worn, onChange, more, own, onDone, onBack }: DresserProps<K>) {
   const [tab, setTab] = useState(tabs[0][0])
   const [, text, styles] = tabs.find(([t]) => t === tab)!
   const label = text.split(' ')[1]
@@ -48,7 +48,7 @@ function Dresser<K extends string>({ title, tabs, worn, onChange, more, onDone, 
           </div>
         </fieldset>
       )}
-      {!(tab === 'band' && style === NO_BAND) && <ColorField label={`${label} 색상`} name={`${tab}-color`} value={color} onChange={(hex) => onChange(tab, { color: hex })} />}
+      {own?.(tab) || !(tab === 'band' && style === NO_BAND) && <ColorField label={`${label} 색상`} name={`${tab}-color`} value={color} onChange={(hex) => onChange(tab, { color: hex })} />}
       {more?.(tab)}
       <div className="next"><button onClick={onBack}>← 광장</button><button className="accent" onClick={onDone}>다 골랐어요 →</button></div>
     </section>
@@ -56,12 +56,81 @@ function Dresser<K extends string>({ title, tabs, worn, onChange, more, onDone, 
 }
 
 type Leave = { onDone: () => void; onBack: () => void }
-const SUITS: Record<Look['gender'], string[]> = { m: ['사각', '5부', '전신'], f: ['원피스', '반신', '긴소매'] }
+const SUITS: Record<Look['gender'], string[]> = { m: ['사각', '5부', '전신', '숏사각', '보드 쇼츠', '래쉬가드', '민소매 래쉬', '래쉬 레깅스'], f: ['원피스', '반신', '긴소매', '탱크탑 쇼츠', '탱크탑 레깅스', '스커트', '래쉬가드', '커버업'] }
+
+type Hues = Record<string, string | number | boolean | undefined>
+type PickerProps<T> = {
+  id: string; item: T; onChange: (item: T) => void; products: (T & { name: string })[]
+  /** Colours of the little picture of a product: middle, edge, and outline. */
+  chip: (p: T) => [string?, string?, string?]
+  /** The parts with a colour of their own, and that colour now. */
+  parts: [key: keyof T & string, name: string, hex: string][]; children?: (part: keyof T) => ReactNode
+}
+/** Ready-made products, or a colour for each part. */
+function Picker<T extends object>({ id, item, onChange, products, chip, parts, children }: PickerProps<T>) {
+  const [part, setPart] = useState<string>(parts[0][0])
+  const [key, label, hex] = parts.find(([p]) => p === part)!
+  const same = (a: Hues, b: Hues) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => a[k] === b[k])
+  return (
+    <>
+      <fieldset>
+        <legend>추천 제품</legend>
+        <div className="products">
+          {products.map(({ name, ...rest }) => {
+            const p = rest as unknown as T
+            const [middle, edge, outline] = chip(p)
+            return (
+              <button key={name} aria-label={name} title={name} aria-pressed={same(p as Hues, item as Hues)} onClick={() => onChange(p)}>
+                <span style={{ background: middle, borderColor: edge, outlineColor: outline }} />
+              </button>
+            )
+          })}
+        </div>
+      </fieldset>
+      <div className="tabs parts" role="group" aria-label="색을 바꿀 부분">
+        {parts.map(([p, name]) => <button key={p} aria-pressed={part === p} onClick={() => setPart(p)}>{name}</button>)}
+      </div>
+      <ColorField label={`${label} 색상`} name={`${id}-${key}`} value={hex} onChange={(c) => onChange({ ...item, [key]: c })} />
+      {children?.(key)}
+    </>
+  )
+}
+
+const GoggleColors = ({ goggles, onChange }: { goggles: Goggles; onChange: (g: Goggles) => void }) => (
+  <Picker id="goggles" item={goggles} onChange={onChange} products={GOGGLES} chip={(g) => [g.lens, g.color, g.strap]}
+    parts={[['color', '테', goggles.color], ['strap', '끈', goggles.strap ?? goggles.color], ['lens', '렌즈', goggles.lens ?? '#8fd3e6']]}>
+    {(part) => part === 'lens' && (
+      <div className="choices">
+        {([['투명', undefined], ['미러', true]] as const).map(([name, on]) => (
+          <label key={name}><input type="radio" name="goggles-mirror" checked={goggles.mirror === on} onChange={() => { const { mirror, ...rest } = goggles; onChange(on ? { ...rest, mirror: on } : rest) }} />{name}</label>
+        ))}
+      </div>
+    )}
+  </Picker>
+)
+
+const PRINTS = ['무지', '빔', '결', '꽃', '그래픽', '옆선']
+const SuitColors = ({ gender, suit, onChange }: { gender: Look['gender']; suit: Suit; onChange: (s: Suit) => void }) => (
+  <>
+    <fieldset>
+      <legend>무늬</legend>
+      <div className="choices">
+        {PRINTS.map((name, i) => (
+          <label key={name}><input type="radio" name="suit-pattern" checked={(suit.pattern ?? 0) === i} onChange={() => { const { pattern, ...rest } = suit; onChange(i ? { ...rest, pattern: i } : rest) }} />{name}</label>
+        ))}
+      </div>
+    </fieldset>
+    <Picker key={gender} id="suit" item={suit} onChange={onChange} products={SWIMSUITS[gender]} chip={(s) => [s.accent ?? s.color, s.color, s.color]}
+      parts={[['color', '바탕', suit.color], ['accent', '무늬·하의', suit.accent ?? '#ffffff']]} />
+  </>
+)
 
 export function LockerPanel({ look, onChange, ...leave }: { look: Look; onChange: (l: Look) => void } & Leave) {
   return (
     <Dresser title="탈의실" worn={look} {...leave} onChange={(key, patch) => onChange({ ...look, [key]: { ...look[key], ...patch } })}
-      tabs={[['suit', '🩱 수영복', SUITS[look.gender]], ['cap', '🌼 수모', ['기본', '줄무늬', '꽃무늬']], ['goggles', '🥽 수경', ['둥근', '레이싱', '마스크']], ['fins', '🦶 오리발']]}
+      own={(tab) => tab === 'goggles' ? <GoggleColors goggles={look.goggles} onChange={(goggles) => onChange({ ...look, goggles })} />
+        : tab === 'suit' && <SuitColors gender={look.gender} suit={look.suit} onChange={(suit) => onChange({ ...look, suit })} />}
+      tabs={[['suit', '🩱 수영복', SUITS[look.gender]], ['cap', '🌼 수모', ['기본', '줄무늬', '꽃무늬']], ['goggles', '🥽 수경', ['둥근', '레이싱', '마스크', '슬림', '선수용', '각진', '와이드']], ['fins', '🦶 오리발']]}
       more={(tab) => tab === 'fins' && <ColorField label="오리발 끝단 색상" name="fins-tip" value={look.fins.tip} onChange={(tip) => onChange({ ...look, fins: { ...look.fins, tip } })} />} />
   )
 }

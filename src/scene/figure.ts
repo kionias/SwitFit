@@ -139,3 +139,34 @@ export function locate(f: Frame, anchor: Anchor = 'mat') {
   }
   return { ...at, head, soles, lowest, place }
 }
+
+/** Bends the left arm or leg until its hand or foot is at [forward, height]; a foot stays level as far as the ankle lets it. */
+export function reachFor(start: Frame, limb: 'arm' | 'leg', anchor: Anchor, [z, y]: readonly [number, number]): Frame {
+  const f = [...start]
+  const [swing, bend] = limb === 'arm' ? [4, 6] : [14, 16]
+  const miss = () => {
+    if (limb === 'leg') f[18] = Math.min(0.7, Math.max(-0.6, -(f[0] + f[swing] + f[bend])))
+    const at = locate(f, anchor)
+    const end = limb === 'arm' ? at.handL : at.footL
+    return [end.z + at.place.z - z, end.y + at.place.y - y]
+  }
+  for (let i = 0; i < 15; i++) {
+    const [a, b] = miss()
+    if (Math.hypot(a, b) < 1e-4) break
+    // Newton's method, with the slopes measured by a tiny step in each angle.
+    const [[p, q], [r, s]] = [swing, bend].map((k) => {
+      f[k] += 1e-4
+      const [c, d] = miss()
+      f[k] -= 1e-4
+      return [(c - a) / 1e-4, (d - b) / 1e-4]
+    })
+    const det = p * s - r * q || 1e-6
+    const step = (v: number) => Math.min(0.3, Math.max(-0.3, v))
+    f[swing] -= step((a * s - b * r) / det)
+    f[bend] -= step((b * p - a * q) / det)
+    // Elbows bend one way, knees the other.
+    f[bend] = limb === 'arm' ? Math.min(-0.05, f[bend]) : Math.max(0.05, f[bend])
+  }
+  miss()
+  return f
+}

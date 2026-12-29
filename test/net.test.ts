@@ -239,6 +239,17 @@ test('greetings disappear after four seconds', () => {
   expect(state.sayings.size).toBe(0)
 })
 
+test('typed greetings stay a little longer, to be read', () => {
+  last().open()
+  welcome(person('a'))
+  last().get({ t: 'say', id: 'a', text: '이따 요가 같이 할래?' })
+  expect(state.sayings.get('a')).toBe('이따 요가 같이 할래?')
+  vi.advanceTimersByTime(6_900)
+  expect(state.sayings.size).toBe(1)
+  vi.advanceTimersByTime(100)
+  expect(state.sayings.size).toBe(0)
+})
+
 test('closing leaves nothing running', () => {
   last().open()
   welcome()
