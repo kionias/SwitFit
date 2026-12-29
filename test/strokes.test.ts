@@ -1,0 +1,33 @@
+import { expect, test } from 'vitest'
+import { BEAT, limbs } from '../src/scene/strokes'
+
+const strokes = ['free', 'back', 'breast', 'fly'] as const
+const height = (angle: number) => Math.cos(angle)
+
+test.each(['free', 'back'] as const)('%s alternates arms half a beat apart', (s) => {
+  for (const t of [0, 0.2, 0.7]) {
+    expect(height(limbs(s, t).armL)).toBeCloseTo(height(limbs(s, t + BEAT[s] / 2).armR))
+    expect(height(limbs(s, t).armL)).toBeCloseTo(-height(limbs(s, t).armR))
+  }
+})
+
+test.each(['breast', 'fly'] as const)('%s moves both arms together', (s) => {
+  for (const t of [0, 0.3, 0.9]) expect(limbs(s, t).armL).toBe(limbs(s, t).armR)
+})
+
+test('only backstroke faces the ceiling', () => {
+  expect(Math.cos(limbs('back', 0).roll)).toBeLessThan(-0.8)
+  for (const s of ['free', 'breast', 'fly'] as const) expect(Math.cos(limbs(s, 0.4).roll)).toBeGreaterThan(0.7)
+})
+
+test.each(strokes)('%s is finite and repeats every beat', (s) => {
+  for (const t of [0, 0.31, 0.8]) {
+    const a = limbs(s, t)
+    const b = limbs(s, t + BEAT[s])
+    for (const k of Object.keys(a) as (keyof typeof a)[]) {
+      expect(Number.isFinite(a[k])).toBe(true)
+      expect(Math.sin(a[k])).toBeCloseTo(Math.sin(b[k]))
+      expect(Math.cos(a[k])).toBeCloseTo(Math.cos(b[k]))
+    }
+  }
+})
