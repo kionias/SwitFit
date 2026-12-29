@@ -27,6 +27,10 @@ describe('the lifeguard', () => {
     expect(crossedAt(changed)).toBeNull()
     expect(crossedAt(startSwim(changed, 5, 2, 'fly', 1800))).toBeNull()
   })
+  test('does not mind a change of stroke on the way to a starting block', () => {
+    const dive = startDive(at(-9.5, 12), 4, 2, 'free', 0)
+    for (let t = 0; t < dive.enterMs + 2000; t += 250) expect(crossedAt(startSwim(dive, 4, 2, 'back', t))).toBeNull()
+  })
   test('objects again once that person has arrived', () => {
     const arrived = startSwim(at(-9.5, 6), 4, 2, 'free', 0)
     expect(crossedAt(startSwim(arrived, 1, 2, 'free', 30_000))).not.toBeNull()

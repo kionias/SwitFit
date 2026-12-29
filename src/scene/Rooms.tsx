@@ -1,10 +1,10 @@
 import { useFrame } from '@react-three/fiber'
-import { type RefObject, useLayoutEffect, useMemo, useRef } from 'react'
+import { type RefObject, useLayoutEffect, useRef } from 'react'
 import { BackSide, CylinderGeometry, type Group, type InstancedMesh, MeshStandardMaterial, Object3D, RepeatWrapping, SphereGeometry, TorusGeometry } from 'three'
 import type { Look } from '../../shared/protocol'
 import { type Wash, washAt } from '../shower'
 import { Avatar, Fin, type Parts } from './Avatar'
-import { Bench, DECK_Y, box, calm, canvasTexture, chrome, painted, plant } from './kit'
+import { Bench, DECK_Y, box, calm, canvasTexture, chrome, painted, plant, once } from './kit'
 import { model, part } from './shapes'
 import { textured } from './texture'
 
@@ -61,13 +61,15 @@ const towels = model(
 )
 const mirrorGlass = new MeshStandardMaterial({ color: '#dff4fa', roughness: 0.02, metalness: 0.9 })
 
+const lockerOnce = once(() => ({
+  row: lockers(),
+  rug: textured(new MeshStandardMaterial({ color: '#5fa9a8', roughness: 1 }), 'felt', 9),
+  wall: new MeshStandardMaterial({ color: '#ffeeda', emissive: '#5a4836', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }),
+  floor: textured(new MeshStandardMaterial({ map: tiled(3, ['#d9b489', '#d2ab7e', '#dfbd95', '#cda476'], '#b98f63'), roughness: 0.6 }), 'plaster', 5),
+}))
+
 export function Locker({ look }: { look: Look }) {
-  const shapes = useMemo(() => ({
-    row: lockers(),
-    rug: textured(new MeshStandardMaterial({ color: '#5fa9a8', roughness: 1 }), 'felt', 9),
-    wall: new MeshStandardMaterial({ color: '#ffeeda', emissive: '#5a4836', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }),
-    floor: textured(new MeshStandardMaterial({ map: tiled(3, ['#d9b489', '#d2ab7e', '#dfbd95', '#cda476'], '#b98f63'), roughness: 0.6 }), 'plaster', 5),
-  }), [])
+  const shapes = lockerOnce()
   const parts = useRef<Parts>({})
   const body = useRef<Group>(null)
   useFrame(({ clock }) => {
@@ -123,11 +125,13 @@ const rain = new MeshStandardMaterial({ color: '#e4f8ff', emissive: '#9fdcf0', e
 const drop = new SphereGeometry(0.011, 6, 5)
 const dummy = new Object3D()
 
+const showerOnce = once(() => ({
+  wall: new MeshStandardMaterial({ map: tiled(5, ['#d6f2f1', '#c5ebeb', '#e4f7f5', '#cdefee'], '#ffffff'), emissive: '#3d5c60', emissiveIntensity: 0.3, roughness: 0.3, side: BackSide }),
+  floor: new MeshStandardMaterial({ map: tiled(4, ['#9fd6dc', '#8fcdd6', '#aadde1', '#97d2d9'], '#e8f7f7'), roughness: 0.25 }),
+}))
+
 export function Shower({ look, wash }: { look: Look; wash: RefObject<Wash> }) {
-  const mats = useMemo(() => ({
-    wall: new MeshStandardMaterial({ map: tiled(5, ['#d6f2f1', '#c5ebeb', '#e4f7f5', '#cdefee'], '#ffffff'), emissive: '#3d5c60', emissiveIntensity: 0.3, roughness: 0.3, side: BackSide }),
-    floor: new MeshStandardMaterial({ map: tiled(4, ['#9fd6dc', '#8fcdd6', '#aadde1', '#97d2d9'], '#e8f7f7'), roughness: 0.25 }),
-  }), [])
+  const mats = showerOnce()
   const parts = useRef<Parts>({})
   const body = useRef<Group>(null)
   const water = useRef<InstancedMesh>(null)

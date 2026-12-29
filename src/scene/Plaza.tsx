@@ -1,8 +1,8 @@
 import { type ThreeEvent, useFrame } from '@react-three/fiber'
-import { memo, useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { ConeGeometry, CylinderGeometry, type InstancedMesh, LatheGeometry, type Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector2 } from 'three'
 import { FOUNTAIN_R, PLAZA_R, POOL_DOOR, type Point } from '../../shared/motion'
-import { DECK_Y, Landscape, Occluder, Sign, TAP_PX, Bench, box, calm, canvasTexture, painted, plant, plaster } from './kit'
+import { DECK_Y, Landscape, Occluder, Sign, TAP_PX, Bench, box, calm, canvasTexture, painted, plant, plaster, once } from './kit'
 import { model, part } from './shapes'
 import { textured } from './texture'
 
@@ -63,8 +63,10 @@ const dummy = new Object3D()
 const waterMat = new MeshStandardMaterial({ color: '#2a9fc4', roughness: 0.45, envMapIntensity: 0.25, transparent: true, opacity: 0.86 })
 const dropMat = new MeshStandardMaterial({ color: '#bfeaf7', roughness: 0.1, transparent: true, opacity: 0.8 })
 
+const fountainOnce = once(fountain)
+
 function Fountain() {
-  const shape = useMemo(fountain, [])
+  const shape = fountainOnce()
   const drops = useRef<InstancedMesh>(null)
   const seconds = useRef(0)
   useLayoutEffect(() => { drops.current!.frustumCulled = false }, [])
@@ -193,14 +195,20 @@ function Beacon() {
   )
 }
 
+const stoneOnce = once(() => textured(new MeshStandardMaterial({ map: paving(), roughness: 0.82 }), 'plaster', 5))
+const haloOnce = once(glow)
+const houseOnce = once(poolHouse)
+const hallOnce = once(entrance)
+const smallOnce = once(() => SOON.map((b) => smallHouse(b.wall, b.roof)))
+
 type Props = { onFloor?: (p: Point) => void; onSoon?: (name: string) => void }
 
 export const Plaza = memo(function Plaza({ onFloor, onSoon }: Props) {
-  const stone = useMemo(() => textured(new MeshStandardMaterial({ map: paving(), roughness: 0.82 }), 'plaster', 5), [])
-  const halo = useMemo(glow, [])
-  const house = useMemo(poolHouse, [])
-  const hall = useMemo(entrance, [])
-  const small = useMemo(() => SOON.map((b) => smallHouse(b.wall, b.roof)), [])
+  const stone = stoneOnce()
+  const halo = haloOnce()
+  const house = houseOnce()
+  const hall = hallOnce()
+  const small = smallOnce()
   const tap = (act: (e: ThreeEvent<MouseEvent>) => void) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation()
     if (e.delta <= TAP_PX) act(e)

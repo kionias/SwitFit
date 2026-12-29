@@ -294,3 +294,37 @@ describe('the side turn', () => {
     expect(turnAt(act, act.t0 + act.enterMs + 100)).toBeNull()
   })
 })
+
+describe('on the way to a starting block', () => {
+  const dive = startDive(standing(-9.5, 20), 5, 2, 'free', 0)
+  test('walks round the pool, then dives from the block', () => {
+    for (let t = 0; t <= dive.dive!.walkMs; t += 50) expect(sample(dive, t).inWater).toBe(false)
+    expect(sample(dive, dive.dive!.walkMs + 100)).toMatchObject({ z: BLOCK_Z, dive: { step: 'ready' } })
+  })
+  test('a swimmer climbs out at the end of the lane first', () => {
+    const out = startDive(startSwim(standing(-6.5, 0), 0, 2, 'free', 0), 5, 2, 'free', 5000)
+    const wetX = Array.from({ length: 300 }, (_, i) => sample(out, 5000 + (out.dive!.walkMs * i) / 300)).filter((p) => p.inWater).map((p) => p.x)
+    expect(Math.max(...wetX)).toBeLessThan(-5)
+  })
+  test('choosing another stroke keeps the dive going without a jump', () => {
+    for (const t of [500, dive.dive!.walkMs + 200, dive.enterMs - 300]) {
+      const changed = startSwim(dive, 5, 2, 'fly', t)
+      expect(changed).toMatchObject({ stroke: 'fly', enterMs: dive.enterMs })
+      expect(sample(changed, t)).toEqual(sample(dive, t))
+    }
+  })
+})
+
+test('putting on a snorkel or changing stroke in the middle of a side turn does not interrupt it', () => {
+  const act = swim({ stroke: 'free' })
+  for (let t = 17_000; t < 18_600; t += 50) {
+    for (const next of [withGear(act, 'snorkel', true, t), withGear(withGear(act, 'snorkel', true, t - 40), 'snorkel', false, t), startSwim(act, 2, 2, 'free', t)]) {
+      const [a, b] = [turnAt(act, t), turnAt(next, t)]
+      if (a === null) expect(b).toBeNull()
+      else {
+        expect(b!.z).toBeCloseTo(a.z)
+        expect(b!.heading).toBeCloseTo(a.heading)
+      }
+    }
+  }
+})

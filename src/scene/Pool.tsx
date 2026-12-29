@@ -1,11 +1,11 @@
 import { type ThreeEvent, useFrame } from '@react-three/fiber'
-import { memo, useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import {
   type BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry,
   type InstancedMesh, MeshStandardMaterial, Object3D, Path, RepeatWrapping, SRGBColorSpace, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
 } from 'three'
 import { BLOCK_Z, DECK, LANES, POOL, type Point } from '../../shared/motion'
-import { DECK_Y, Landscape, Occluder, TAP_PX, Bench, box, calm, chrome, painted, plant } from './kit'
+import { DECK_Y, Landscape, Occluder, TAP_PX, Bench, box, calm, chrome, painted, plant, once } from './kit'
 import { model, part } from './shapes'
 import { GUARD_AT } from './Staff'
 import { textured } from './texture'
@@ -91,10 +91,12 @@ const DECKS: [number, number, number, number][] = (() => {
 const ROPES = ['green', 'blue', 'yellow', 'yellow', 'yellow', 'blue', 'green'] as const
 const ROPE_COLORS = { green: '#17a65b', blue: '#1f62cf', yellow: '#ffc61f' }
 
+const FLOAT = new CapsuleGeometry(0.085, 0.03, 6, 14)
+
 function Ropes() {
   const ref = useRef<InstancedMesh>(null)
   const count = Math.floor(POOL.length / 0.2)
-  const shape = useMemo(() => new CapsuleGeometry(0.085, 0.03, 6, 14), [])
+  const shape = FLOAT
   useLayoutEffect(() => {
     const mesh = ref.current!
     const o = new Object3D()
@@ -187,25 +189,32 @@ const TREES: [number, number, number][] = [
 /** Out of sight, but still shaping the sunlight that falls through its windows. */
 const hide = (m: MeshStandardMaterial, hidden: boolean) => { m.colorWrite = m.depthWrite = !hidden }
 
+const sideOnce = once(() => arcade(DECK.maxZ - DECK.minZ + 1.2, 7))
+const endOnce = once(() => arcade(DECK.halfWidth * 2 + 1.2, 5))
+const pOnce = once(props)
+const tilesOnce = once(() => {
+  const canvas = tileTexture()
+  return DECKS.map(([, , w, l]) => {
+    const map = new CanvasTexture(canvas)
+    map.wrapS = map.wrapT = RepeatWrapping
+    map.repeat.set(w / 1.4, l / 1.4)
+    map.colorSpace = SRGBColorSpace
+    map.anisotropy = 8
+    return new MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.6, roughness: 0.5 })
+  })
+})
+const wallsOnce = once(() => [0, 1, 2, 3].map(() => [textured(plaster.clone(), 'plaster', 6), painted.clone()]))
+const cornersOnce = once(() => [0, 1, 2, 3].map(() => corner.clone()))
+
 type Props = { onLane?: (lane: number, at: Point) => void; onFloor?: (p: Point) => void; onBlock?: (lane: number) => void; onBoard?: () => void }
 
 export const Pool = memo(function Pool({ onLane, onFloor, onBlock, onBoard }: Props) {
-  const side = useMemo(() => arcade(DECK.maxZ - DECK.minZ + 1.2, 7), [])
-  const end = useMemo(() => arcade(DECK.halfWidth * 2 + 1.2, 5), [])
-  const p = useMemo(props, [])
-  const tiles = useMemo(() => {
-    const canvas = tileTexture()
-    return DECKS.map(([, , w, l]) => {
-      const map = new CanvasTexture(canvas)
-      map.wrapS = map.wrapT = RepeatWrapping
-      map.repeat.set(w / 1.4, l / 1.4)
-      map.colorSpace = SRGBColorSpace
-      map.anisotropy = 8
-      return new MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.6, roughness: 0.5 })
-    })
-  }, [])
-  const walls = useMemo(() => [0, 1, 2, 3].map(() => [textured(plaster.clone(), 'plaster', 6), painted.clone()]), [])
-  const corners = useMemo(() => [0, 1, 2, 3].map(() => corner.clone()), [])
+  const side = sideOnce()
+  const end = endOnce()
+  const p = pOnce()
+  const tiles = tilesOnce()
+  const walls = wallsOnce()
+  const corners = cornersOnce()
   useFrame(({ camera }) => {
     const { x, z } = camera.position
     const beyond = [x < WALL_X + 0.5, z > WALL_Z - 0.5, x > -WALL_X - 0.5, z < FRONT_Z + 0.5]

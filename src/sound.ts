@@ -1,5 +1,4 @@
 import type { Area } from '../shared/motion'
-import { bubbles } from './bubbles'
 
 const KEY = 'swim-pool.muted'
 
@@ -29,9 +28,8 @@ export function createSound() {
   let level = { pool: 0, water: 0 }
   /** The echo of a tiled hall. */
   let hall: ConvolverNode | null = null
-  let strokes: AudioBuffer[] = []
-  let kicks: AudioBuffer[] = []
-  let splashes: AudioBuffer[] = []
+  /** One recorded pull through the water, about a second long. */
+  let pull: AudioBuffer | null = null
   let arm = 1
   try {
     muted = localStorage.getItem(KEY) === '1'
@@ -51,20 +49,26 @@ export function createSound() {
     pool?.gain.setTargetAtTime(pools, ctx.currentTime, 0.25)
     water?.gain.setTargetAtTime(waters, ctx.currentTime, 0.25)
   }
-  /** Plays one of a few ready-made sounds, never quite the same way twice. `side` is -1 (left) to 1 (right). */
-  const play = (sounds: AudioBuffer[], volume: number, side: number) => {
+  /** The recorded pull or its first `seconds`, never quite the same twice. `side` is -1 (left) to 1 (right). */
+  const play = (seconds: number, volume: number, side: number, speed = 1) => {
     // Sounds started while suspended would all play at once on return.
-    if (!ctx || !out || !hall || muted || ctx.state !== 'running') return
+    if (!ctx || !out || !hall || !pull || muted || ctx.state !== 'running') return
+    const at = ctx.currentTime
     const src = ctx.createBufferSource()
-    src.buffer = sounds[Math.floor(Math.random() * sounds.length)]
-    src.playbackRate.value = 0.88 + Math.random() * 0.24
+    src.buffer = pull
+    src.playbackRate.value = speed * (0.88 + Math.random() * 0.24)
     const gain = ctx.createGain()
-    gain.gain.value = volume * (0.8 + Math.random() * 0.4)
+    const loud = volume * (0.8 + Math.random() * 0.4)
+    gain.gain.setValueAtTime(0, at)
+    gain.gain.linearRampToValueAtTime(loud, at + 0.008)
+    gain.gain.setValueAtTime(loud, at + seconds * 0.7)
+    gain.gain.linearRampToValueAtTime(0, at + seconds)
     const pan = ctx.createStereoPanner()
     pan.pan.value = side * 0.35
     src.connect(gain).connect(pan).connect(out)
     pan.connect(hall)
-    src.start()
+    src.start(at)
+    src.stop(at + seconds)
   }
 
   return {
@@ -81,14 +85,8 @@ export function createSound() {
       document.addEventListener('click', apply)
       apply()
       const audio = ctx
-      const ready = (n: number, seconds: number, count: number, depth: number) => Array.from({ length: n }, () => {
-        const clip = audio.createBuffer(1, Math.floor(audio.sampleRate * seconds), audio.sampleRate)
-        clip.getChannelData(0).set(bubbles(audio.sampleRate, seconds, count, depth))
-        return clip
-      })
-      strokes = ready(5, 1.1, 520, 1)
-      kicks = ready(4, 0.5, 170, 0.9)
-      splashes = ready(2, 1.7, 1100, 1.7)
+      // Browsers load the voices only after the first question.
+      if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices()
       const echo = audio.createBuffer(2, Math.floor(audio.sampleRate * 1.5), audio.sampleRate)
       for (let c = 0; c < 2; c++) {
         const tail = echo.getChannelData(c)
@@ -121,9 +119,11 @@ export function createSound() {
       soft.Q.value = 0.5
       stream.connect(soft).connect(water).connect(out)
       stream.start()
-      fetch('/audio/pool.mp3')
+      const load = (url: string) => fetch(url)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then((b) => audio.decodeAudioData(b))
+      load('/audio/stroke.mp3').then((buffer) => { pull = buffer }).catch(() => {})
+      load('/audio/pool.mp3')
         .then((buffer) => {
           const src = audio.createBufferSource()
           src.buffer = seamless(audio, buffer)
@@ -148,7 +148,7 @@ export function createSound() {
       else mix(area === 'pool' ? 1 : 0.12, 0)
     },
     shower(on: boolean) { mix(0.12, on ? 0.3 : 0) },
-    splash() { play(splashes, 1.5, 0) },
+    splash() { play(1.5, 7, 0, 0.6) },
     /** Two trilled blasts. */
     whistle(volume: number) {
       if (!ctx || !out || muted || ctx.state !== 'running') return
@@ -186,11 +186,11 @@ export function createSound() {
     /** One pull, from the left and right arm in turn; `size` is 0 to 1. */
     stroke(size: number) {
       arm = -arm
-      play(strokes, 0.45 + size * 0.55, size === 1 ? 0 : arm)
+      play(1.05, 3 + size * 2, size === 1 ? 0 : arm)
     },
     kick() {
       arm = -arm
-      play(kicks, 0.3, arm * 0.5)
+      play(0.35, 1.8, arm * 0.5, 1.25)
     },
     stop() {
       document.removeEventListener('visibilitychange', apply)

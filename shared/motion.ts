@@ -22,6 +22,8 @@ export type SwimAct = {
   dive?: { walkMs: number }
   /** Still coming in from the deck, so ropes on the way are not held against this swimmer. */
   ashore?: true
+  /** Metres swum just before this act took over, so a turn already begun is finished. */
+  past?: number
 } & Worn
 export type Act = MoveAct | SwimAct
 export type Pose = Point & {
@@ -157,6 +159,11 @@ export function route({ from, to, plaza }: MoveAct): Point[] | null {
   return a ? path : path.reverse()
 }
 
+const toBlock = (from: Point, lane: number): Point[] => {
+  const block = { x: trackX(lane, 2), z: BLOCK_Z }
+  return route({ k: 'move', from, to: block, t0: 0 }) ?? [from, block]
+}
+
 function walkPath(path: Point[], ratio: number): Pose {
   const end = path[path.length - 1]
   if (ratio >= 1) return { ...along(path[path.length - 2], end, 1), ...end }
@@ -199,7 +206,7 @@ export function sample(act: Act, now: number): Pose {
     const block = { x: trackX(act.lane, 2), z: BLOCK_Z }
     const t = now - act.t0
     const { walkMs } = act.dive
-    if (t < walkMs) return { ...along(act.from, block, t / walkMs), entering: true }
+    if (t < walkMs) return { ...walkPath(toBlock(act.from, act.lane), t / walkMs), entering: true }
     const k = (t - walkMs - READY_MS) / FLY_MS
     if (k < 0) return { ...block, heading: 0, moving: false, inWater: false, entering: true, dive: { step: 'ready', k: (t - walkMs) / READY_MS } }
     return { ...along(block, { x, z: act.z0 }, k), inWater: false, entering: true, dive: { step: 'fly', k } }
@@ -210,6 +217,8 @@ export function sample(act: Act, now: number): Pose {
   const { z, dir } = lapAt(act, now)
   return { x, z, heading: dir > 0 ? 0 : Math.PI, moving: true, inWater: true, entering: false }
 }
+
+const pastOf = (act: SwimAct, now: number) => Math.min(2, distanceAt(act, now) + (act.past ?? 0))
 
 const TOUCH = 0.78
 /**
@@ -223,7 +232,7 @@ export function turnAt(act: Act, now: number): { k: number; z: number; heading: 
   const ahead = dir > 0 ? POOL.length - z : z
   const behind = POOL.length - ahead
   // Swimming that began at this wall is not a turn.
-  const leaving = behind < reach && distanceAt(act, now) > behind + 0.05
+  const leaving = behind < reach && distanceAt(act, now) + (act.past ?? 0) > behind + 0.05
   if (ahead >= reach && !leaving) return null
   const k = leaving ? 0.5 + behind / reach / 2 : 0.5 - ahead / reach / 2
   const farWall = leaving ? dir < 0 : dir > 0
@@ -261,10 +270,12 @@ export function spawn(area: Area, index: number, now: number): MoveAct {
 
 export function startSwim(prev: Act, lane: number, track: number, stroke: Stroke, now: number): SwimAct {
   const from = pointAt(prev, now)
+  // Already on the way to this block: only the stroke after the dive changes.
+  if (prev.k === 'swim' && prev.dive && prev.lane === lane && prev.track === track && now < prev.t0 + prev.enterMs) return { ...prev, stroke }
   const base = { k: 'swim' as const, from, lane, track, stroke, t0: now, ...worn(prev) }
   if (prev.k === 'swim' && prev.lane === lane && prev.track === track && now >= prev.t0 + prev.enterMs) {
     const { z, dir } = lapAt(prev, now)
-    return { ...base, z0: z, dir, enterMs: 0 }
+    return { ...base, z0: z, dir, enterMs: 0, past: pastOf(prev, now) }
   }
   const z0 = clamp(from.z, 0, POOL.length)
   return { ...base, ...ashore(prev, from, now), z0, dir: z0 < POOL.length / 2 ? 1 : -1, enterMs: enterMsFor(distance(from, { x: trackX(lane, track), z: z0 })) }
@@ -285,7 +296,7 @@ export function joinSwim(prev: Act, leader: SwimAct, track: number, now: number)
 
 export function startDive(prev: Act, lane: number, track: number, stroke: Stroke, now: number): SwimAct {
   const from = pointAt(prev, now)
-  const walkMs = Math.max(300, (distance(from, { x: trackX(lane, 2), z: BLOCK_Z }) / ENTER_SPEED) * 1000)
+  const walkMs = Math.max(300, (length(toBlock(from, lane)) / ENTER_SPEED) * 1000)
   return { k: 'swim', from, lane, track, stroke, z0: DIVE_TO, dir: 1, t0: now, enterMs: walkMs + READY_MS + FLY_MS, dive: { walkMs }, ...worn(prev) }
 }
 
@@ -296,7 +307,7 @@ export function withGear(act: Act, gear: Gear, on: boolean, now: number): Act {
   if (act.k === 'move' || now < act.t0 + act.enterMs) return next
   const { z, dir } = lapAt(act, now)
   const { dive: _dive, ...swim } = next as SwimAct
-  return { ...swim, from: pointAt(act, now), z0: z, dir, t0: now, enterMs: 0 }
+  return { ...swim, from: pointAt(act, now), z0: z, dir, t0: now, enterMs: 0, past: pastOf(act, now) }
 }
 
 export function throwBall(from: Point, to: Point, now: number): Throw {

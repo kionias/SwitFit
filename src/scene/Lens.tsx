@@ -6,7 +6,7 @@ import { focus } from './kit'
 
 /** Photographs the scene like a close-up of a miniature: sharp around me, softly blurred in front and behind. */
 export function Lens() {
-  const { gl, scene, camera, size } = useThree()
+  const { gl, scene, camera, size, viewport } = useThree()
   const { target, material, quad } = useMemo(() => {
     const target = new WebGLRenderTarget(1, 1, { samples: 4, type: HalfFloatType, depthTexture: new DepthTexture(1, 1) })
     const material = new ShaderMaterial({
@@ -64,7 +64,7 @@ export function Lens() {
     target.setSize(px.x, px.y)
     material.uniforms.uTexel.value.set(1 / px.x, 1 / px.y)
     material.uniforms.uMax.value = px.y * 0.0075
-  }, [gl, size, target, material])
+  }, [gl, size, viewport.dpr, target, material])
   // A positive priority takes over drawing from React Three Fiber.
   useFrame(() => {
     const cam = camera as PerspectiveCamera

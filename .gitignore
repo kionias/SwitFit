@@ -4,3 +4,5 @@ dist/
 .dev.vars*
 .superpowers/
 *.log
+# Original recordings; only the trimmed clips in public/audio are published
+sounds/

@@ -136,6 +136,12 @@ export function Sign({ text, note, width, color = '#1b5f8c' }: { text: string; n
   return <mesh><planeGeometry args={[width, width / 3]} /><meshStandardMaterial map={map} transparent roughness={0.6} /></mesh>
 }
 
+/** Shapes and textures of a place are made on the first visit and kept, so going back and forth does not pile up memory. */
+export function once<T>(make: () => T): () => T {
+  let made: T | undefined
+  return () => (made ??= make())
+}
+
 const ray = new Ray()
 const hit = new Vector3()
 
@@ -151,7 +157,11 @@ export function Occluder({ children }: { children: ReactNode }) {
     ray.direction.normalize()
     const b = bounds.current
     const between = !b.containsPoint(ray.origin) && ray.intersectBox(b, hit) !== null && hit.distanceTo(ray.origin) < reach
-    group.current!.visible = !between && !b.containsPoint(camera.position)
+    const shown = !between && !b.containsPoint(camera.position)
+    if (group.current!.visible === shown) return
+    group.current!.visible = shown
+    // Hidden things would still catch taps meant for the floor.
+    group.current!.traverse((o) => { o.layers.mask = shown ? 1 : 0 })
   })
   return <group ref={group}>{children}</group>
 }

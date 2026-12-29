@@ -104,6 +104,22 @@ test('a dropped swimmer returns to the pool, lane, and stroke once', () => {
   expect(last().sent.filter((m) => m.t === 'swim' || m.t === 'go')).toEqual([{ t: 'go', area: 'pool' }, { t: 'swim', lane: 3, stroke: 'back' }])
 })
 
+test('a second drop before the server answers still brings the swimmer back', () => {
+  last().open()
+  welcome()
+  last().get({ t: 'went', id: 'me', area: 'pool', act: stand })
+  last().get({ t: 'act', id: 'me', act: { ...swim, fins: true } })
+  for (let i = 0; i < 2; i++) {
+    last().end(1006)
+    vi.advanceTimersByTime(5000)
+    last().open()
+    welcome()
+  }
+  expect(last().sent.filter((m) => m.t !== 'join' && m.t !== 'time')).toEqual([
+    { t: 'go', area: 'pool' }, { t: 'gear', gear: 'fins', on: true }, { t: 'swim', lane: 3, stroke: 'back' },
+  ])
+})
+
 test('someone who was resting does not start swimming after a drop', () => {
   last().open()
   welcome()

@@ -38,6 +38,8 @@ export function connectRoom(opts: {
   let resume: Player | null = null
   let look = opts.look
   let finished = false
+  /** How many of the messages that restore my place are still without an answer. */
+  let unanswered = 0
   const sayTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   const now = () => Date.now() + offset
@@ -70,7 +72,7 @@ export function connectRoom(opts: {
         if (resume && resume.area !== 'plaza') send({ t: 'go', area: resume.area })
         for (const gear of GEAR) if (resume?.act[gear]) send({ t: 'gear', gear, on: true })
         if (resume?.act.k === 'swim') send({ t: 'swim', lane: resume.act.lane, stroke: resume.act.stroke })
-        resume = null
+        unanswered = resume ? Number(resume.area !== 'plaza') + GEAR.filter((g) => resume!.act[g]).length + Number(resume.act.k === 'swim') : 0
         break
       case 'joined':
         set({ players: withPlayer(m.player) })
@@ -86,7 +88,10 @@ export function connectRoom(opts: {
       case 'went': {
         const p = state.players.get(m.id)
         if (!p) break
-        if (m.id === state.selfId) opts.onActEnd(p.act, m.act.t0)
+        if (m.id === state.selfId) {
+          opts.onActEnd(p.act, m.act.t0)
+          unanswered--
+        }
         set({ players: withPlayer({ ...p, act: m.act, area: m.t === 'went' ? m.area : p.area }) })
         break
       }
@@ -109,6 +114,7 @@ export function connectRoom(opts: {
         break
       }
       case 'error':
+        unanswered--
         set({ error: { code: m.code } })
     }
   }
@@ -117,7 +123,8 @@ export function connectRoom(opts: {
     const me = state.selfId ? state.players.get(state.selfId) : undefined
     if (me) {
       opts.onActEnd(me.act, heard + offset)
-      resume = me
+      // Until everything is restored, the older memory is the right one.
+      if (!resume || unanswered <= 0) resume = me
     }
     for (const t of sayTimers.values()) clearTimeout(t)
     sayTimers.clear()
