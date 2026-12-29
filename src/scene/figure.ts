@@ -64,6 +64,16 @@ export function headAt(f: Frame): { y: number; z: number } {
   return { y: HEAD_Y - 0.13 * tuck, z: -0.1 * Math.sin(f[0]) + 0.17 * tuck }
 }
 
+const BLINK_S = 0.14
+/** Whether somebody's eyes are closed for a blink; `seed` (0 to 1) gives everyone their own rhythm. */
+export function eyesShut(seconds: number, seed: number): boolean {
+  const every = 3 + seed * 2
+  const at = seconds + seed * 97
+  const since = at % every
+  // Now and then twice in a row.
+  return since < BLINK_S || (Math.floor(at / every) % 4 === 0 && since > 0.3 && since < 0.3 + BLINK_S)
+}
+
 export const turnTowards = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k
 
 const body = new Object3D()

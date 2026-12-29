@@ -1,13 +1,14 @@
-import { type ReactNode, type RefObject, useEffect, useMemo, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  type Bone, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, MathUtils, Matrix4, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Shape, Skeleton, type SkinnedMesh, Sphere, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector2, Vector3,
+  type Bone, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, MathUtils, Matrix4, type Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Shape, Skeleton, type SkinnedMesh, Sphere, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector2, Vector3,
 } from 'three'
 import type { HallArea } from '../../shared/motion'
 import { type Look, NO_BAND, type Outfit } from '../../shared/protocol'
 import type { Muscle } from '../exercises'
 import type { Street } from '../street'
-import { type Frame, HEAD_Y, type Joint, LIMB_SCALE, LIMBS, headAt, joint, pose } from './figure'
-import { box, canvasTexture, once, painted } from './kit'
+import { type Frame, HEAD_Y, type Joint, LIMB_SCALE, LIMBS, eyesShut, headAt, joint, pose } from './figure'
+import { box, calm, canvasTexture, once, painted } from './kit'
 import { model, part, turned } from './shapes'
 import { textured } from './texture'
 
@@ -381,7 +382,7 @@ const hair = {
 }
 
 type Face = {
-  /** Half the width of an eye, its height above and below the corners, and how far the outer corner drops; no height is an eye closed in a smile. */
+  /** Half the width of an eye, its height above and below the corners, and how far the outer corner drops. */
   eye: [wide: number, up: number, down: number, drop: number]
   iris: string
   /** Height over the eye, how much the outer end drops, and the arch between. */
@@ -394,19 +395,20 @@ const LOOKS: Record<Look['gender'], Face[]> = {
   m: [
     { eye: [76, 54, 44, 0], iris: '#5b3d2f', brow: [96, 2, 8], mouth: 'smile' },
     { eye: [86, 36, 30, -20], iris: '#3a3236', brow: [74, -20, 2], mouth: 'smirk' },
-    { eye: [78, 0, 0, 0], iris: '#3a2620', brow: [104, 6, 20], mouth: 'laugh', mark: 'dimples' },
+    { eye: [82, 50, 26, 4], iris: '#4a3026', brow: [104, 6, 20], mouth: 'laugh', mark: 'dimples' },
     { eye: [78, 40, 44, 18], iris: '#7a5230', brow: [92, 24, 6], mouth: 'small', mark: 'freckles' },
   ],
   f: [
     { eye: [100, 90, 74, 0], iris: '#6b4a3a', brow: [142, 6, 26], mouth: 'smile' },
     { eye: [108, 68, 52, -30], iris: '#4a4038', brow: [124, -16, 24], mouth: 'smirk', mark: 'mole' },
-    { eye: [92, 0, 0, 0], iris: '#3a2620', brow: [138, 8, 30], mouth: 'laugh', mark: 'dimples' },
+    { eye: [98, 84, 46, 4], iris: '#5a3a2c', brow: [138, 8, 30], mouth: 'laugh', mark: 'dimples' },
     { eye: [98, 72, 74, 22], iris: '#8a5f38', brow: [138, 24, 22], mouth: 'small', mark: 'freckles' },
   ],
 }
 
-/** Eyes, brows, and mouth. The canvas spans 2 rad by 1.6 rad of the head. */
-const drawFace = (girl: boolean, { eye: [w, up, down, drop], iris: tint, brow: [lift, browDrop, arch], mouth, mark }: Face) => canvasTexture(1024, 820, (g) => {
+/** Eyes, brows, and mouth. The canvas spans 2 rad by 1.6 rad of the head. Closed eyes show only for a moment, so half the detail will do. */
+const drawFace = (girl: boolean, shut: boolean, { eye: [w, up, down, drop], iris: tint, brow: [lift, browDrop, arch], mouth, mark }: Face) => canvasTexture(shut ? 512 : 1024, shut ? 410 : 820, (g) => {
+  if (shut) g.scale(0.5, 0.5)
   const x = (rad: number) => 512 + rad * 512
   const y = (rad: number) => 410 + rad * 512
   const line = (color: string, width: number, path: () => void) => {
@@ -438,7 +440,7 @@ const drawFace = (girl: boolean, { eye: [w, up, down, drop], iris: tint, brow: [
       g.moveTo(inner[0], inner[1] - over)
       g.bezierCurveTo(cx - s * w * 0.7, inner[1] - up * 1.2 - over, cx + s * w * 0.7, outer[1] - up * 1.2 - over, outer[0], outer[1] - over)
     }
-    if (up) {
+    if (!shut) {
       g.save()
       g.beginPath()
       lid()
@@ -467,12 +469,12 @@ const drawFace = (girl: boolean, { eye: [w, up, down, drop], iris: tint, brow: [
       if (girl) line('rgba(214,104,112,0.34)', 20, () => lid(14))
       line('#2a1a18', girl ? 15 : 10, () => lid())
       if (!girl) line('rgba(150,84,64,0.45)', 5, () => { g.moveTo(cx - w * 0.5, cy + down * 0.86 + 6); g.quadraticCurveTo(cx, cy + down + 10, cx + w * 0.5, cy + down * 0.86 + 6) })
-    } else line('#2a1a18', girl ? 17 : 15, () => { g.moveTo(cx - w * 0.86, cy + 22); g.quadraticCurveTo(cx, cy - 74, cx + w * 0.86, cy + 22) })
-    // Three lashes sweeping out from the corner.
-    const corner = up ? outer : [cx + s * w * 0.86, cy + 22] as const
+    } else line('#2a1a18', girl ? 15 : 12, () => { g.moveTo(...inner); g.quadraticCurveTo(cx, cy + 20 + down * 1.1, ...outer) })
+    // Three lashes sweeping out from the corner, up along the open lid or down along the closed one.
     if (girl) for (const [back, height, reach] of [[0, 14, 34], [20, 34, 26], [44, 48, 16]]) {
-      const from = [corner[0] - s * back, corner[1] - back * (up ? up / 66 : 0.8)] as const
-      line('#2a1a18', 9, () => { g.moveTo(...from); g.quadraticCurveTo(from[0] + s * reach * 0.7, from[1] - height * 0.3, from[0] + s * reach, from[1] - height) })
+      const from = [outer[0] - s * back, outer[1] + back * (shut ? down / 110 : -up / 66)] as const
+      const rise = shut ? -height * 0.6 : height
+      line('#2a1a18', 9, () => { g.moveTo(...from); g.quadraticCurveTo(from[0] + s * reach * 0.7, from[1] - rise * 0.3, from[0] + s * reach, from[1] - rise) })
     }
     line(girl ? '#54392f' : '#241816', girl ? 11 : 29, () => {
       const end = cy - lift + browDrop
@@ -530,7 +532,8 @@ const drawFace = (girl: boolean, { eye: [w, up, down, drop], iris: tint, brow: [
 /** Drawn when somebody first wears it. */
 const faces = { m: LOOKS.m.map((f) => faceOnce(false, f)), f: LOOKS.f.map((f) => faceOnce(true, f)) }
 function faceOnce(girl: boolean, f: Face) {
-  return once(() => new MeshStandardMaterial({ map: drawFace(girl, f), transparent: true, roughness: 0.32 }))
+  const drawn = (shut: boolean) => once(() => new MeshStandardMaterial({ map: drawFace(girl, shut, f), transparent: true, roughness: 0.32 }))
+  return { open: drawn(false), shut: drawn(true) }
 }
 
 const cap = model(
@@ -683,6 +686,10 @@ type AvatarProps = { look: Look; /** From `faceFor`. */ face?: number; parts: Re
 export function Avatar({ look, face = 0, outfit, parts, street, active, muscles, mine }: AvatarProps) {
   const suit = SUITS[look.gender][look.suit.style]
   const { joints, bones } = useRig(!!active)
+  const eyes = useRef<Mesh>(null)
+  const [rhythm] = useState(Math.random)
+  const looks = faces[look.gender][face]
+  useFrame(({ clock }) => { if (!calm) eyes.current!.material = eyesShut(clock.elapsedTime, rhythm) ? looks.shut() : looks.open() })
   const set = (key: Part) => (o: Object3D | null) => { parts.current[key] = o }
   const wear = active && { top: HALL_TOPS[outfit][active.top.style], leg: BOTTOMS[outfit][active.bottom.style], shoe: footwear[outfit][active.feet.style] }
   const knitted = wear?.top === 'tee' || wear?.top === 'hoodie'
@@ -732,7 +739,7 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
       ))}
       <group position-y={active ? HEAD_Y : 0.44} scale={active ? 1 : 1.24} ref={set('head')}>
         <mesh geometry={geo.head} material={mat.skin} castShadow />
-        <mesh geometry={geo.face} material={faces[look.gender][face]()} />
+        <mesh ref={eyes} geometry={geo.face} material={looks.open()} />
         {outfit === 'swim' ? (
           <>
             <group rotation-x={-0.26} scale={[1.035, 0.96, 0.985]}>
