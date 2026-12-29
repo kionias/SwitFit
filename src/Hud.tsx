@@ -47,6 +47,8 @@ type Props = {
 export function Hud({ state, me, area, holding, coach, stroke, notice, recorder, sound, picked, onPicked, say, onStroke, onRest, onGear, onDive, onBall, onGo, onSay, onWith }: Props) {
   const [panel, setPanel] = useState<Panel>(null)
   const [muted, setMuted] = useState(sound.muted)
+  // Face up, a front snorkel would only fill with water; it comes back with the next stroke.
+  const faceUp = (me?.act.k === 'swim' ? me.act.stroke : stroke) === 'back'
   const friends = [...(state?.players.values() ?? [])].filter((p) => p.id !== me?.id)
   const pickedFriend = friends.find((p) => p.id === picked)
   const toggle = (p: Panel) => { onPicked(null); setPanel(panel === p ? null : p) }
@@ -151,7 +153,10 @@ export function Hud({ state, me, area, holding, coach, stroke, notice, recorder,
             {STROKES.map(([s, label]) => <button key={s} aria-pressed={stroke === s} onClick={() => onStroke(s)}>{label}</button>)}
           </div>
           <div className="strokes" role="group" aria-label="장비">
-            {GEAR_NAMES.map(([g, label]) => <button key={g} aria-pressed={!!me?.act[g]} onClick={() => onGear(g)}>{label}</button>)}
+            {GEAR_NAMES.map(([g, label]) => {
+              const off = g === 'snorkel' && faceUp
+              return <button key={g} disabled={off} aria-pressed={!off && !!me?.act[g]} onClick={() => onGear(g)}>{label}</button>
+            })}
           </div>
           <div className="actions">
             <button onClick={onDive}>스타트</button>

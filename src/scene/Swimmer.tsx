@@ -120,7 +120,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     head!.rotation.x = lying && act.board && !onBack ? -0.85 : dive?.step === 'ready' ? 0.2 : 0
     // Short arms have to stretch to reach past a big head.
     armL!.scale.y = armR!.scale.y = lying && act.board && !onBack ? 1.9 : 1
-    if (snorkel) snorkel.visible = !!act.snorkel
+    if (snorkel) snorkel.visible = !!act.snorkel && !onBack
     for (const fin of [finL, finR]) {
       if (!fin) continue
       fin.visible = !!act.fins
