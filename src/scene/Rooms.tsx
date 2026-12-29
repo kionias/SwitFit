@@ -76,7 +76,7 @@ const lockerOnce = once(() => ({
 }))
 
 /** With `hall` it is the locker room of the gym or yoga room, and I am trying on `outfit`. */
-export function Locker({ look, hall, outfit }: { look: Look; hall?: HallArea; outfit?: Outfit }) {
+export function Locker({ look, face, hall, outfit }: { look: Look; face?: number; hall?: HallArea; outfit?: Outfit }) {
   const shapes = lockerOnce()
   const { wall, rug } = hall ? shapes.halls[hall] : shapes
   const parts = useRef<Parts>({})
@@ -102,7 +102,7 @@ export function Locker({ look, hall, outfit }: { look: Look; hall?: HallArea; ou
       <mesh position-y={DECK_Y + 0.02} receiveShadow><cylinderGeometry args={[0.95, 1, 0.05, 48]} /><primitive object={rug} attach="material" /></mesh>
       {/* My fins, standing on their tips to show the top. */}
       {!hall && [-0.62, -0.36].map((x) => <group key={x} position={[x, DECK_Y + 0.56, 0.12]} rotation={[Math.PI / 2 - 0.12, 0, 0]} scale={1.35}><Fin look={look} /></group>)}
-      <group ref={body}>{hall && outfit ? <Avatar look={look} outfit={hall} active={outfit} parts={parts} /> : <Avatar look={look} outfit="swim" parts={parts} />}</group>
+      <group ref={body}>{hall && outfit ? <Avatar look={look} face={face} outfit={hall} active={outfit} parts={parts} /> : <Avatar look={look} face={face} outfit="swim" parts={parts} />}</group>
     </>
   )
 }
@@ -139,7 +139,7 @@ const showerOnce = once(() => ({
   floor: new MeshStandardMaterial({ map: tiled(4, ['#9fd6dc', '#8fcdd6', '#aadde1', '#97d2d9'], '#e8f7f7'), roughness: 0.25 }),
 }))
 
-export function Shower({ look, wash }: { look: Look; wash: RefObject<Wash> }) {
+export function Shower({ look, face, wash }: { look: Look; face?: number; wash: RefObject<Wash> }) {
   const mats = showerOnce()
   const parts = useRef<Parts>({})
   const body = useRef<Group>(null)
@@ -188,7 +188,7 @@ export function Shower({ look, wash }: { look: Look; wash: RefObject<Wash> }) {
       <mesh geometry={bottles} material={painted} position-y={DECK_Y} castShadow />
       <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y + 0.008}><circleGeometry args={[0.72, 48]} /><meshStandardMaterial color="#e9fbff" roughness={0.12} /></mesh>
       <group position-y={DECK_Y}><instancedMesh ref={water} args={[drop, rain, RAIN]} visible={false} /></group>
-      <group ref={body}><Avatar look={look} outfit="shower" parts={parts} /></group>
+      <group ref={body}><Avatar look={look} face={face} outfit="shower" parts={parts} /></group>
     </>
   )
 }

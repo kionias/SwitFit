@@ -73,9 +73,9 @@ const props = model(
 )
 
 const COACH: Look = { gender: 'm', suit: { style: 1, color: '#2d3e55' }, cap: { style: 0, color: '#c8432f' }, goggles: { style: 0, color: '#ffffff' }, fins: { color: '#c8432f', tip: '#ffffff' } }
-const TRAINER: Outfit = { top: { style: 1, color: '#c8432f' }, feet: { style: 0, color: '#ffffff' }, band: { style: 0, color: '#ffc93c' } }
+const TRAINER: Outfit = { top: { style: 1, color: '#c8432f' }, bottom: { style: 1, color: '#39434f' }, feet: { style: 0, color: '#ffffff' }, band: { style: 0, color: '#ffc93c' } }
 const TEACHER: Look = { ...COACH, gender: 'f' }
-const TEACHING: Outfit = { top: { style: 2, color: '#8a76cf' }, feet: { style: 0, color: '#ffffff' }, band: { style: 1, color: '#f2a0b5' } }
+const TEACHING: Outfit = { top: { style: 2, color: '#8a76cf' }, bottom: { style: 1, color: '#f4efe6' }, feet: { style: 0, color: '#ffffff' }, band: { style: 1, color: '#f2a0b5' } }
 const TEACHER_Z = -7.4
 /** Half sideways, so the class sees both her face and the shape of the pose. */
 const TEACHER_TURN = 1

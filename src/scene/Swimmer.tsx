@@ -2,9 +2,9 @@ import { useFrame } from '@react-three/fiber'
 import { memo, useLayoutEffect, useRef } from 'react'
 import { CircleGeometry, type Group, type InstancedMesh, type Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, RingGeometry, SphereGeometry, Vector3 } from 'three'
 import { type MoveAct, isHall, moveMs, sample, turnAt } from '../../shared/motion'
-import type { Outfit, Player } from '../../shared/protocol'
+import { type Outfit, PLAIN_BOTTOM, type Player } from '../../shared/protocol'
 import { EXERCISES, exerciseAt } from '../exercises'
-import { streetFor } from '../street'
+import { faceFor, streetFor } from '../street'
 import { yogaAt } from '../yoga'
 import { Avatar, LIMB_NAMES, type Parts, strike } from './Avatar'
 import { type Frame, HEAD_Y, STAND_Y, flex, frame, locate, mix } from './figure'
@@ -29,7 +29,9 @@ const mat = {
 }
 
 /** For the moment before a friend's own clothes arrive. */
-const PLAIN: Outfit = { top: { style: 1, color: '#7d9cc0' }, feet: { style: 0, color: '#ffffff' }, band: { style: 0, color: '#ffc93c' } }
+const PLAIN: Outfit = { top: { style: 1, color: '#7d9cc0' }, bottom: PLAIN_BOTTOM, feet: { style: 0, color: '#ffffff' }, band: { style: 0, color: '#ffc93c' } }
+/** Height of the body on a bench. */
+const SEATED_Y = DECK_Y + 0.69
 const STANDING = frame({})
 const SETTLE_MS = 700
 
@@ -80,7 +82,9 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     const float = pose.inWater ? Math.sin(seconds * 1.8) * 0.03 : 0
     const b = body.current!
     const { armL, armR, legL, legR, head, board, finL, finR, snorkel, joints } = parts.current
-    const training = act.k === 'move' && act.use !== undefined && !pose.moving
+    const there = act.k === 'move' && act.use !== undefined && !pose.moving
+    const seated = there && !!act.plaza
+    const training = there && !act.plaza
     if (!training) {
       doing.current = null
       b.position.x = b.position.z = b.rotation.z = 0
@@ -94,7 +98,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
       b.position.y = (1 - f) * (BLOCK_TOP + 0.42) + Math.sin(f * Math.PI) * 0.45
       b.rotation.x = 1.1 + f * 1.05
     } else {
-      const height = dive ? BLOCK_TOP + 0.4 : lying ? 0.02 + l!.lift : pose.inWater ? -0.3 + float : DECK_Y + (hall ? STAND_Y : 0.5) + Math.abs(step) * 0.05
+      const height = seated ? SEATED_Y : dive ? BLOCK_TOP + 0.4 : lying ? 0.02 + l!.lift : pose.inWater ? -0.3 + float : DECK_Y + (hall ? STAND_Y : 0.5) + Math.abs(step) * 0.05
       b.position.y += (height - b.position.y) * k
       b.rotation.x += ((dive ? 1 : lying ? Math.PI / 2 : 0) - b.rotation.x) * k
     }
@@ -124,6 +128,15 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
       armR!.rotation.set(wave ? 0 : l ? l.armR : -step - rest.swing, 0, wave ? -2.6 + Math.sin(seconds * 9) * 0.3 : l ? -l.spread : -rest.arm)
       legL!.rotation.set(l ? l.legL : -step, 0, l?.kick ?? 0)
       legR!.rotation.set(l ? l.legR : step, 0, -(l?.kick ?? 0))
+    }
+    if (seated) {
+      // Hands on the knees, feet dangling in turn.
+      armL!.rotation.set(-0.75, 0, 0.12)
+      if (!wave) armR!.rotation.set(-0.75, 0, -0.12)
+      for (const [leg, knee, s] of [[legL, joints!.legL, 1], [legR, joints!.legR, -1]] as const) {
+        leg!.rotation.set(-1.45, 0, s * 0.06)
+        flex(knee!, 1.15 + Math.sin(seconds * 2.2) * s * 0.22)
+      }
     }
     if (turn && !act.board) {
       // One hand reaches for the wall, then both point the way back.
@@ -215,6 +228,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
   })
 
   const using = player.area === 'gym' && player.act.k === 'move' && player.act.use !== undefined ? EXERCISES[player.act.use].muscles : undefined
+  const face = faceFor(player.id)
   return (
     <group ref={root} rotation-y={player.area === 'plaza' ? -0.35 : hall ? 0.3 : 2.5 /* face the camera until the first step */}>
       <mesh ref={shade} geometry={geo.shade} material={mat.shade} rotation-x={-Math.PI / 2} />
@@ -222,9 +236,9 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
         <meshBasicMaterial color="#ffffff" transparent depthWrite={false} />
       </mesh>
       <instancedMesh ref={drops} args={[geo.drop, mat.drop, DROPS]} />
-      <group ref={body}><group ref={roll}>{player.area === 'pool' ? <Avatar look={player.look} outfit="swim" parts={parts} />
-        : hall ? <Avatar look={player.look} outfit={hall} active={player.wear?.[hall] ?? PLAIN} parts={parts} muscles={using} mine={self} />
-        : <Avatar look={player.look} outfit="street" street={streetFor(player.id, player.look.gender)} parts={parts} />}</group></group>
+      <group ref={body}><group ref={roll}>{player.area === 'pool' ? <Avatar look={player.look} face={face} outfit="swim" parts={parts} />
+        : hall ? <Avatar look={player.look} face={face} outfit={hall} active={player.wear?.[hall] ?? PLAIN} parts={parts} muscles={using} mine={self} />
+        : <Avatar look={player.look} face={face} outfit="street" street={streetFor(player.id, player.look.gender)} parts={parts} />}</group></group>
       <mesh geometry={geo.touch} visible={false} position-y={0.3} onClick={(e) => {
         if (self) return
         e.stopPropagation()

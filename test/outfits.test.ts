@@ -8,7 +8,7 @@ const item = (style: number, color = '#abcdef') => ({ style, color })
 
 test('clothes for the gym and yoga come back on the next visit', () => {
   stub()
-  const outfits = { gym: { top: item(1), feet: item(2), band: item(0) }, yoga: { top: item(2), feet: item(0), band: item(1) } }
+  const outfits = { gym: { top: item(1), bottom: item(2), feet: item(2), band: item(0) }, yoga: { top: item(2), bottom: item(0), feet: item(0), band: item(3) } }
   saveOutfits(outfits)
   expect(loadOutfits()).toEqual(outfits)
 })

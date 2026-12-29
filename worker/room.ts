@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { type Act, type Ball, type MoveAct, REACH, SPOTS, type SwimAct, TRACKS, ballAt, freeSpot, isHall, joinSwim, sample, spawn, startDive, startMove, startSwim, startUse, throwBall, withGear } from '../shared/motion'
+import { type Act, type Ball, type MoveAct, REACH, SEATS, SPOTS, type SwimAct, TRACKS, ballAt, freeSpot, isHall, joinSwim, sample, spawn, startDive, startMove, startSwim, startUse, throwBall, withGear } from '../shared/motion'
 import { CAPACITY, type ClientMsg, type ErrorCode, type Player, type ServerMsg, parseClientMsg } from '../shared/protocol'
 
 /** Lives in the socket attachment, so it survives hibernation and disappears with the connection. */
@@ -111,7 +111,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
     if (msg.t === 'move' ? !walkable : msg.t !== 'use' && player.area !== 'pool') return this.fail(ws, 'wrong-place')
     let act: Act
     if (msg.t === 'use') {
-      if (!isHall(player.area)) return this.fail(ws, 'wrong-place')
+      if (!isHall(player.area) && (player.area !== 'plaza' || msg.n >= SEATS.length)) return this.fail(ws, 'wrong-place')
       const spot = this.spotFor(player, msg.n, now)
       if (!spot) return this.fail(ws, 'busy')
       act = startUse(player.act, player.area, msg.n, spot, now)
@@ -137,12 +137,15 @@ export class Room extends DurableObject<Cloudflare.Env> {
     this.broadcast({ t: 'act', id: player.id, act })
   }
 
-  /** Machine `n` if nobody else is on it, or for yoga my own mat, else the nearest free one. */
+  /** Machine or seat `n` if nobody else is on it, or for yoga my own mat, else the nearest free one. */
   private spotFor({ id, area, act }: Player, n: number, now: number) {
     const taken = this.members().map((m) => m.info.player)
       .filter((p) => p.id !== id && p.area === area && p.act.k === 'move' && p.act.use !== undefined)
       .map((p) => (p.act as MoveAct).to)
-    if (area === 'gym') return taken.some((t) => t.x === SPOTS[n].x && t.z === SPOTS[n].z) ? undefined : SPOTS[n]
+    if (area !== 'yoga') {
+      const spot = (area === 'gym' ? SPOTS : SEATS)[n]
+      return taken.some((t) => t.x === spot.x && t.z === spot.z) ? undefined : spot
+    }
     return act.k === 'move' && act.use !== undefined ? act.to : freeSpot(sample(act, now), taken)
   }
 

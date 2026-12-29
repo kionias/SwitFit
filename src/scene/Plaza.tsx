@@ -1,7 +1,7 @@
 import { type ThreeEvent, useFrame } from '@react-three/fiber'
 import { memo, useLayoutEffect, useRef } from 'react'
 import { ConeGeometry, CylinderGeometry, type InstancedMesh, LatheGeometry, type Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector2 } from 'three'
-import { DOORS, FOUNTAIN_R, HALL_ANGLE, PLAZA_R, POOL_DOOR, type Point } from '../../shared/motion'
+import { BENCHES, DOORS, FOUNTAIN_R, HALL_ANGLE, PLAZA_R, POOL_DOOR, type Point } from '../../shared/motion'
 import { DECK_Y, Landscape, Occluder, Sign, TAP_PX, Bench, box, calm, canvasTexture, painted, plant, plaster, once } from './kit'
 import { model, part } from './shapes'
 import { textured } from './texture'
@@ -191,7 +191,6 @@ const glow = () => canvasTexture(128, 128, (g) => {
 })
 
 const ring = (r: number, angles: number[]) => angles.map((a) => ({ x: Math.sin(a) * r, z: Math.cos(a) * r, a }))
-const BENCHES = ring(8.8, [0.66, -0.66, 2.0, -2.0])
 const LAMPS = ring(12.6, [0.42, -0.42, 0.95, -0.95, 1.75, -1.75, 2.6, -2.6])
 const PLANTS = ring(13.6, [0.6, -0.6, 2.2, -2.2])
 const TREES: [number, number, number][] = [
@@ -222,9 +221,9 @@ const houseOnce = once(poolHouse)
 const hallOnce = once(entrance)
 const smallOnce = once(() => HALLS.map((b, i) => ({ shape: smallHouse(b.wall, b.roof), view: glimpse(i === 0) })))
 
-type Props = { onFloor?: (p: Point) => void }
+type Props = { onFloor?: (p: Point) => void; onSit?: (near: Point) => void }
 
-export const Plaza = memo(function Plaza({ onFloor }: Props) {
+export const Plaza = memo(function Plaza({ onFloor, onSit }: Props) {
   const stone = stoneOnce()
   const halo = haloOnce()
   const house = houseOnce()
@@ -263,7 +262,7 @@ export const Plaza = memo(function Plaza({ onFloor }: Props) {
           </group>
         </Occluder>
       ))}
-      {BENCHES.map(({ x, z, a }) => <Bench key={a} position={[x, DECK_Y, z]} turn={a + Math.PI / 2} />)}
+      {BENCHES.map(({ x, z, a }) => <group key={a} onClick={tap((e) => onSit?.({ x: e.point.x, z: e.point.z }))}><Bench position={[x, DECK_Y, z]} turn={a + Math.PI / 2} /></group>)}
       {LAMPS.map(({ x, z, a }) => (
         <group key={a} position={[x, DECK_Y, z]}>
           <mesh geometry={lamp} material={painted} castShadow />

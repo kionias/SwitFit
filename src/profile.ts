@@ -1,5 +1,5 @@
 import type { HallArea } from '../shared/motion'
-import { type Look, type Outfit, cleanName, parseLook, parseOutfit } from '../shared/protocol'
+import { type Look, type Outfit, PLAIN_BOTTOM, cleanName, parseLook, parseOutfit } from '../shared/protocol'
 import { PRESETS } from './colors'
 
 const KEY = 'swim-pool.profile'
@@ -42,7 +42,7 @@ export function loadOutfits(): Outfits {
   } catch {
     // Blocked or damaged storage: start fresh.
   }
-  const dress = (v: unknown): Outfit => parseOutfit(v) ?? { top: fresh(), feet: fresh(), band: fresh() }
+  const dress = (v: unknown): Outfit => parseOutfit(v) ?? { top: fresh(), bottom: PLAIN_BOTTOM, feet: fresh(), band: fresh() }
   return { gym: dress(saved?.gym), yoga: dress(saved?.yoga) }
 }
 

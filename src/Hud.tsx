@@ -14,7 +14,7 @@ const GEAR_NAMES: [Gear, string][] = [['board', '킥판'], ['fins', '오리발']
 
 const whereIs = (p: Player) =>
   p.act.k === 'swim' ? '수영 중' : {
-    plaza: '광장', locker: '탈의실', shower: '샤워장', pool: '쉬는 중', 'gym-locker': '헬스장 탈의실', 'yoga-locker': '요가원 탈의실',
+    plaza: p.act.use === undefined ? '광장' : '앉아서 쉬는 중', locker: '탈의실', shower: '샤워장', pool: '쉬는 중', 'gym-locker': '헬스장 탈의실', 'yoga-locker': '요가원 탈의실',
     gym: p.act.use === undefined ? '헬스장' : `${EXERCISES[p.act.use].name} 중`, yoga: p.act.use === undefined ? '요가원' : `${YOGA[p.act.use].name} 중`,
   }[p.area]
 
@@ -37,6 +37,9 @@ type Props = {
   /** The machine or pose the coach asks for. */
   goal: number
   onUse: (n: number) => void
+  /** On a bench in the plaza; `onSit` sits down or stands up. */
+  seated: boolean
+  onSit: () => void
   stroke: Stroke
   notice: string
   recorder: ReturnType<typeof createRecorder>
@@ -54,7 +57,7 @@ type Props = {
   onWith: (id: string) => void
 }
 
-export function Hud({ state, me, area, holding, coach, goal, onUse, stroke, notice, recorder, sound, picked, onPicked, say, onStroke, onRest, onGear, onDive, onBall, onGo, onSay, onWith }: Props) {
+export function Hud({ state, me, area, holding, coach, goal, onUse, seated, onSit, stroke, notice, recorder, sound, picked, onPicked, say, onStroke, onRest, onGear, onDive, onBall, onGo, onSay, onWith }: Props) {
   const [panel, setPanel] = useState<Panel>(null)
   const [muted, setMuted] = useState(sound.muted)
   // Face up, a front snorkel would only fill with water; it comes back with the next stroke.
@@ -159,11 +162,12 @@ export function Hud({ state, me, area, holding, coach, goal, onUse, stroke, noti
 
       {area === 'plaza' && (
         <footer>
-          <p className="hint">바닥을 누르면 걸어요. 화살표가 있는 건물로 들어가 보세요.</p>
+          <p className="hint">바닥을 누르면 걷고, 의자를 누르면 앉아요. 화살표가 있는 건물로 들어가 보세요.</p>
           <div className="bar">
             <button className="accent" disabled={!me} onClick={() => onGo('locker')}>수영장</button>
             <button className="accent" disabled={!me} onClick={() => onGo('gym-locker')}>헬스장</button>
             <button className="accent" disabled={!me} onClick={() => onGo('yoga-locker')}>요가원</button>
+            <button disabled={!me} onClick={onSit}>{seated ? '일어서기' : '앉기'}</button>
             <button aria-expanded={panel === 'say'} onClick={() => toggle('say')}>인사</button>
             <button aria-expanded={panel === 'records'} onClick={() => toggle('records')}>기록</button>
           </div>
