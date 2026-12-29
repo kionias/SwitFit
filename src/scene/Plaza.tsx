@@ -1,9 +1,9 @@
-import { type ThreeEvent, useFrame } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import { memo, useLayoutEffect, useRef } from 'react'
-import { ConeGeometry, CylinderGeometry, type InstancedMesh, LatheGeometry, type Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector2 } from 'three'
+import { ConeGeometry, CylinderGeometry, type InstancedMesh, type Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry } from 'three'
 import { BENCHES, DOORS, FOUNTAIN_R, HALL_ANGLE, PLAZA_R, POOL_DOOR, type Point } from '../../shared/motion'
-import { DECK_Y, Landscape, Occluder, Sign, TAP_PX, Bench, box, calm, canvasTexture, painted, plant, plaster, once } from './kit'
-import { model, part } from './shapes'
+import { DECK_Y, Landscape, Occluder, Sign, Bench, box, calm, canvasTexture, painted, plant, plaster, once, tap } from './kit'
+import { model, part, turned } from './shapes'
 import { textured } from './texture'
 
 const EDGE = PLAZA_R + 1.2
@@ -47,7 +47,7 @@ const paving = () => canvasTexture(1024, 1024, (g) => {
   }
 })
 
-const bowl = (points: [number, number][]) => new LatheGeometry(points.map(([x, y]) => new Vector2(x, y)), 48)
+const bowl = (points: [number, number][]) => turned(points, 48)
 const fountain = () => model(
   part(bowl([[3.25, 0], [3.3, 0.42], [3.36, 0.5], [3.3, 0.58], [3.05, 0.58], [2.98, 0.5], [2.95, 0.08], [0, 0.08]]), '#fff6e9'),
   part(new TorusGeometry(3.28, 0.06, 10, 64), '#7cc9c8', { at: [0, 0.24, 0], turn: [Math.PI / 2, 0, 0] }),
@@ -229,10 +229,6 @@ export const Plaza = memo(function Plaza({ onFloor, onSit }: Props) {
   const house = houseOnce()
   const hall = hallOnce()
   const small = smallOnce()
-  const tap = (act: (e: ThreeEvent<MouseEvent>) => void) => (e: ThreeEvent<MouseEvent>) => {
-    e.stopPropagation()
-    if (e.delta <= TAP_PX) act(e)
-  }
   return (
     <>
       <Landscape level={DECK_Y - 0.06} trees={TREES} />

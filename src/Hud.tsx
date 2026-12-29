@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { type Area, type Gear, type HallArea, type Stroke, isHall } from '../shared/motion'
+import { type Area, type Gear, type HallArea, type Stroke, inUse, isHall } from '../shared/motion'
 import { CAPACITY, type Player, SAYINGS } from '../shared/protocol'
 import { EXERCISES, MUSCLES } from './exercises'
 import type { RoomState } from './net'
@@ -12,11 +12,14 @@ const STROKES: [Stroke, string][] = Object.entries(STROKE_NAMES) as [Stroke, str
 
 const GEAR_NAMES: [Gear, string][] = [['board', '킥판'], ['fins', '오리발'], ['snorkel', '스노쿨']]
 
-const whereIs = (p: Player) =>
-  p.act.k === 'swim' ? '수영 중' : {
-    plaza: p.act.use === undefined ? '광장' : '앉아서 쉬는 중', locker: '탈의실', shower: '샤워장', pool: '쉬는 중', 'gym-locker': '헬스장 탈의실', 'yoga-locker': '요가원 탈의실',
-    gym: p.act.use === undefined ? '헬스장' : `${EXERCISES[p.act.use].name} 중`, yoga: p.act.use === undefined ? '요가원' : `${YOGA[p.act.use].name} 중`,
+const whereIs = (p: Player) => {
+  if (p.act.k === 'swim') return '수영 중'
+  const n = inUse(p.act)
+  return {
+    plaza: n === undefined ? '광장' : '앉아서 쉬는 중', locker: '탈의실', shower: '샤워장', pool: '쉬는 중', 'gym-locker': '헬스장 탈의실', 'yoga-locker': '요가원 탈의실',
+    gym: n === undefined ? '헬스장' : `${EXERCISES[n].name} 중`, yoga: n === undefined ? '요가원' : `${YOGA[n].name} 중`,
   }[p.area]
+}
 
 const muscleNames = (n: number) => EXERCISES[n].muscles.map((m) => MUSCLES[m]).join(', ')
 
@@ -65,8 +68,8 @@ export function Hud({ state, me, area, holding, coach, goal, onUse, seated, onSi
   const friends = [...(state?.players.values() ?? [])].filter((p) => p.id !== me?.id)
   const pickedFriend = friends.find((p) => p.id === picked)
   const hall: HallArea | null = isHall(area) ? area : null
-  const using = hall && me?.act.k === 'move' ? me.act.use : undefined
-  const busy = new Set(area === 'gym' ? friends.flatMap((p) => (p.area === 'gym' && p.act.k === 'move' && p.act.use !== undefined ? [p.act.use] : [])) : [])
+  const using = hall && me ? inUse(me.act) : undefined
+  const busy = new Set(area === 'gym' ? friends.filter((p) => p.area === 'gym').map((p) => inUse(p.act)) : [])
   const toggle = (p: Panel) => { onPicked(null); setPanel(panel === p ? null : p) }
 
   useEffect(() => { if (picked) setPanel(null) }, [picked])

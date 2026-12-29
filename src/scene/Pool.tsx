@@ -1,11 +1,11 @@
-import { type ThreeEvent, useFrame } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import { memo, useLayoutEffect, useRef } from 'react'
 import {
   type BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry,
   type InstancedMesh, MeshStandardMaterial, Object3D, Path, RepeatWrapping, SRGBColorSpace, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
 } from 'three'
 import { BLOCK_Z, DECK, LANES, POOL, type Point } from '../../shared/motion'
-import { DECK_Y, Landscape, Occluder, TAP_PX, Bench, box, calm, chrome, painted, plant, once } from './kit'
+import { DECK_Y, Landscape, Occluder, Bench, box, calm, chrome, painted, plant, once, tap } from './kit'
 import { model, part } from './shapes'
 import { GUARD_AT } from './Staff'
 import { textured } from './texture'
@@ -96,7 +96,6 @@ const FLOAT = new CapsuleGeometry(0.085, 0.03, 6, 14)
 function Ropes() {
   const ref = useRef<InstancedMesh>(null)
   const count = Math.floor(POOL.length / 0.2)
-  const shape = FLOAT
   useLayoutEffect(() => {
     const mesh = ref.current!
     const o = new Object3D()
@@ -118,7 +117,7 @@ function Ropes() {
     mesh.instanceColor!.needsUpdate = true
   }, [count])
   return (
-    <instancedMesh ref={ref} args={[shape, undefined, count * ROPES.length]} frustumCulled={false}>
+    <instancedMesh ref={ref} args={[FLOAT, undefined, count * ROPES.length]} frustumCulled={false}>
       <meshStandardMaterial roughness={0.28} />
     </instancedMesh>
   )
@@ -224,25 +223,16 @@ export const Pool = memo(function Pool({ onLane, onFloor, onBlock, onBoard }: Pr
   })
   useFrame((_, dt) => { floorMaterial.uniforms.uTime.value += Math.min(dt, 0.1) * (calm ? 0.25 : 1) })
 
-  const tap = (act: () => void) => (e: ThreeEvent<MouseEvent>) => {
-    e.stopPropagation()
-    if (e.delta <= TAP_PX) act()
-  }
-  const tapFloor = (e: ThreeEvent<MouseEvent>) => {
-    e.stopPropagation()
-    if (e.delta <= TAP_PX) onFloor?.({ x: e.point.x, z: e.point.z })
-  }
-  const tapWater = (e: ThreeEvent<MouseEvent>) => {
-    e.stopPropagation()
+  const tapWater = tap((e) => {
     const lane = Math.floor((e.point.x + POOL.halfWidth) / LANE_W)
-    if (e.delta <= TAP_PX) onLane?.(Math.min(LANES - 1, Math.max(0, lane)), { x: e.point.x, z: e.point.z })
-  }
+    onLane?.(Math.min(LANES - 1, Math.max(0, lane)), { x: e.point.x, z: e.point.z })
+  })
 
   return (
     <>
       <Landscape level={-1.6} middle={12} trees={TREES} />
 
-      <group onClick={tapFloor}>
+      <group onClick={tap((e) => onFloor?.({ x: e.point.x, z: e.point.z }))}>
         {DECKS.map(([x, z, w, l], i) => (
           <mesh key={`${x},${z}`} position={[x, DECK_Y - 1.1, z]} material={tiles[i]} receiveShadow castShadow><boxGeometry args={[w, 2.2, l]} /></mesh>
         ))}

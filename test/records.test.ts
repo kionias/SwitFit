@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { MoveAct, SwimAct } from '../shared/motion'
-import { addSwim, createRecorder, loadRecords, pacePer100, saveRecords } from '../src/records'
+import { addSwim, createRecorder, loadRecords, pacePer100 } from '../src/records'
+import { write } from '../src/profile'
 
 const swim: SwimAct = { k: 'swim', from: { x: 0, z: 0 }, lane: 0, track: 0, stroke: 'free', z0: 0, dir: 1, t0: 0, enterMs: 2000 }
 const walk: MoveAct = { k: 'move', from: { x: 0, z: 0 }, to: { x: 9, z: 9 }, t0: 0 }
@@ -71,7 +72,7 @@ describe('storage', () => {
   test('round trips', () => {
     const records = addSwim([], swim, 0, 12_000, day)
     const store = stub(null)
-    saveRecords(records)
+    write('swim-pool.records', records)
     stub(store.setItem.mock.calls[0][1])
     expect(loadRecords()).toEqual(records)
   })
@@ -80,6 +81,6 @@ describe('storage', () => {
   test('blocked storage does not throw', () => {
     vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } })
     expect(loadRecords()).toEqual([])
-    expect(() => saveRecords([])).not.toThrow()
+    expect(() => write('swim-pool.records', [])).not.toThrow()
   })
 })

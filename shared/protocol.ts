@@ -3,7 +3,7 @@ import { type Act, type Area, type Ball, GEAR, type Gear, type HallArea, type Po
 export const CAPACITY = 30
 export const MAX_MESSAGE = 512
 export const MAX_NAME = 10
-export const STYLES = 3
+const STYLES = 3
 /** Machines in the gym, and poses in the yoga room. */
 export const COUNT = 30
 const AREAS: readonly Area[] = ['plaza', 'locker', 'shower', 'pool', 'gym-locker', 'gym', 'yoga-locker', 'yoga']
@@ -11,7 +11,7 @@ export const SAYINGS: readonly string[] = [
   '❤️', '👏', '😂', '🏊', '안녕!', '같이 수영하자', '조금만 쉬자', '한 바퀴 더!', '수고했어', '먼저 갈게',
 ]
 
-export type Item = { style: number; color: string }
+type Item = { style: number; color: string }
 export type Look = { gender: 'm' | 'f'; suit: Item; cap: Item; goggles: Item; fins: { color: string; tip: string } }
 /** Clothes for the gym or yoga; `feet` are shoes in one and socks in the other. Not part of `Look`, or joining would exceed MAX_MESSAGE. */
 export type Outfit = { top: Item; bottom: Item; feet: Item; band: Item }

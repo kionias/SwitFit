@@ -64,6 +64,8 @@ export function headAt(f: Frame): { y: number; z: number } {
   return { y: HEAD_Y - 0.13 * tuck, z: -0.1 * Math.sin(f[0]) + 0.17 * tuck }
 }
 
+export const turnTowards = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k
+
 const body = new Object3D()
 const rig = (['armL', 'armR', 'legL', 'legR'] as const).map((name) => {
   const kind = name.startsWith('arm') ? 'arm' : 'leg'

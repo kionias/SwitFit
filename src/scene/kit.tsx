@@ -1,7 +1,7 @@
-import { useFrame } from '@react-three/fiber'
+import { type ThreeEvent, useFrame } from '@react-three/fiber'
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import {
-  Box3, type BufferAttribute, CanvasTexture, ConeGeometry, CylinderGeometry, type Group, IcosahedronGeometry, MeshStandardMaterial, Ray, SRGBColorSpace, SphereGeometry, TorusGeometry, Vector3,
+  Box3, type BufferAttribute, type Camera, CanvasTexture, ConeGeometry, CylinderGeometry, type Group, IcosahedronGeometry, MeshStandardMaterial, Ray, SRGBColorSpace, SphereGeometry, TorusGeometry, Vector3,
 } from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -11,6 +11,19 @@ import { textured } from './texture'
 /** Height of every walkable floor; the pool's water is at 0. */
 export const DECK_Y = 0.2
 export const TAP_PX = 6
+/** A tap that nothing behind may answer too; dragging the view is not a tap. */
+export const tap = (act: (e: ThreeEvent<MouseEvent>) => void) => (e: ThreeEvent<MouseEvent>) => {
+  e.stopPropagation()
+  if (e.delta <= TAP_PX) act(e)
+}
+const spot = new Vector3()
+/** Puts a name tag on the screen over a point of the scene. */
+export function pin(tag: HTMLElement | undefined, x: number, y: number, z: number, camera: Camera, size: { width: number; height: number }) {
+  if (!tag) return
+  spot.set(x, y, z).project(camera)
+  tag.style.visibility = spot.z < 1 ? 'visible' : 'hidden'
+  tag.style.transform = `translate(${((spot.x + 1) / 2) * size.width}px, ${((1 - spot.y) / 2) * size.height}px) translate(-50%, -100%)`
+}
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 /** What the camera looks at, shared so scenery can get out of the way. */
 export const focus = new Vector3()

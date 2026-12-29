@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useMemo, useState } from 'react'
 import {
-  type Bone, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, MathUtils, Matrix4, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Shape, Skeleton, type SkinnedMesh, Sphere, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector2, Vector3,
+  type Bone, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, MathUtils, Matrix4, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Shape, Skeleton, type SkinnedMesh, Sphere, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector2, Vector3,
 } from 'three'
 import type { HallArea } from '../../shared/motion'
 import { type Look, NO_BAND, type Outfit } from '../../shared/protocol'
@@ -8,7 +8,7 @@ import type { Muscle } from '../exercises'
 import type { Street } from '../street'
 import { type Frame, HEAD_Y, type Joint, LIMB_SCALE, LIMBS, headAt, joint, pose } from './figure'
 import { box, canvasTexture, once, painted } from './kit'
-import { model, part } from './shapes'
+import { model, part, turned } from './shapes'
 import { textured } from './texture'
 
 const SKIN = '#ffd4b8'
@@ -18,7 +18,7 @@ const TRIM = '#8e9dab'
 
 const ball = new SphereGeometry(1, 24, 18)
 const PROFILE = [[0, -0.2], [0.09, -0.195], [0.142, -0.13], [0.15, -0.03], [0.137, 0.07], [0.125, 0.14], [0.085, 0.195], [0, 0.21]]
-const lathe = (points: number[][], grow = 0) => new LatheGeometry(points.map(([x, y]) => new Vector2(x && x + grow, y - (y < -0.19 ? grow : 0))), 26)
+const lathe = (points: number[][], grow = 0) => turned(points.map(([x, y]) => [x && x + grow, y - (y < -0.19 ? grow : 0)]), 26)
 /** Makes the hips as thin as the legs, front to back, so trousers run on into them. */
 const slim = (g: BufferGeometry) => {
   const { position: p, normal: n } = g.attributes
@@ -30,14 +30,16 @@ const slim = (g: BufferGeometry) => {
   g.normalizeNormals()
   return g
 }
-const hoop = (r: number, y: number, hex = TRIM) => part(new TorusGeometry(r, 0.008, 6, 28), hex, { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })
+const hoop = (r: number, y: number, hex = TRIM, thick = 0.008) => part(new TorusGeometry(r, thick, 8, 28), hex, { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })
 /** Rounds off a sleeve or trouser leg, so no skin shows when the limb swings far. */
 const rounded = (r: number) => part(ball, '#ffffff', { at: [0, -0.005, 0], size: r })
 const tube = (r: number, from: number, to: number) => model(
   part(new CylinderGeometry(r, r * 1.02, to - from, 18, 8), '#ffffff', { at: [0, -(from + to) / 2, 0] }), rounded(r),
   hoop(r * 1.02, -to + 0.008),
 )
-/** Ties everything on a limb to its bones by height, so skin and clothes bend together at the elbow or knee. */
+/** Bones in one arm or leg; the skeleton holds them in the order of `LIMB_NAMES`. */
+const BONES = 4
+/** Ties everything on a limb to its bones by height, so skin and clothes bend together at the elbow or knee. Holds the left and the right one, so a pair is drawn at once. */
 function bendable(kind: keyof typeof LIMBS, g: BufferGeometry): BufferGeometry {
   const { bend, zone, ankle } = LIMBS[kind]
   const { position } = g.attributes
@@ -52,14 +54,16 @@ function bendable(kind: keyof typeof LIMBS, g: BufferGeometry): BufferGeometry {
     bones.push(Math.max(0, n), n + 1, 0, 0)
     weights.push(1 - k, k, 0, 0)
   }
-  g.setAttribute('skinIndex', new Uint16BufferAttribute(bones, 4))
-  g.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4))
-  return g
+  const first = kind === 'arm' ? 0 : 2 * BONES
+  return model(...[first, first + BONES].map((from) => {
+    const one = g.clone()
+    one.setAttribute('skinIndex', new Uint16BufferAttribute(bones.map((b, i) => (i % 4 < 2 ? from + b : 0)), 4))
+    one.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4))
+    return one
+  }))
 }
-const eachBendable = <K extends string>(kind: keyof typeof LIMBS, shapes: Record<K, BufferGeometry>) => {
-  for (const g of Object.values<BufferGeometry>(shapes)) bendable(kind, g)
-  return shapes
-}
+const eachBendable = <K extends string>(kind: keyof typeof LIMBS, shapes: Record<K, BufferGeometry>) =>
+  Object.fromEntries(Object.entries<BufferGeometry>(shapes).map(([k, g]) => [k, bendable(kind, g)])) as Record<K, BufferGeometry>
 const sides = [-1, 1]
 const pipe = (points: [number, number, number][], radius: number, steps: number) =>
   new TubeGeometry(new CatmullRomCurve3(points.map((p) => new Vector3(...p))), steps, radius, 12)
@@ -112,8 +116,8 @@ const geo = {
   /** The front of the head, a hair larger, carrying the drawn face. */
   face: new SphereGeometry(1.006, 40, 30, Math.PI / 2 - 1, 2, Math.PI / 2 - 0.8, 1.6).scale(...HEAD),
   torso: model(part(lathe(PROFILE), SKIN), part(ball, SKIN, { at: [0, 0.165, 0], size: [0.115, 0.06, 0.09] })),
-  arm: model(part(new CapsuleGeometry(0.046, 0.2, 6, 14, 10), SKIN, { at: [0, -0.11, 0] }), part(ball, SKIN, { at: [0, -0.265, 0.005], size: [0.05, 0.058, 0.04] })),
-  leg: model(part(new CapsuleGeometry(0.06, 0.2, 6, 14, 10), SKIN, { at: [0, -0.13, 0] }), part(ball, SKIN, { at: [0, -0.29, 0.035], size: [0.057, 0.042, 0.092] })),
+  /** Arms and legs of bare skin. */
+  limbs: model(bendable('arm', model(part(new CapsuleGeometry(0.046, 0.2, 6, 14, 10), SKIN, { at: [0, -0.11, 0] }), part(ball, SKIN, { at: [0, -0.265, 0.005], size: [0.05, 0.058, 0.04] }))), bendable('leg', model(part(new CapsuleGeometry(0.06, 0.2, 6, 14, 10), SKIN, { at: [0, -0.13, 0] }), part(ball, SKIN, { at: [0, -0.29, 0.035], size: [0.057, 0.042, 0.092] })))),
   /** A swimmer's front snorkel: up the middle of the face, over the forehead, and back over the head. */
   snorkel: model(
     part(pipe([[0, -0.085, 0.225], [0, -0.115, 0.27], [0, -0.07, 0.31], [0, 0.04, 0.318], [0, 0.15, 0.285], [0, 0.25, 0.2], [0, 0.32, 0.08], [0, 0.37, -0.08], [0, 0.41, -0.22]], 0.021, 48), '#ffffff'),
@@ -138,57 +142,57 @@ const loose = () => [
   part(lathe([[0, -0.2], [0.15, -0.2], [0.182, -0.15], [0.186, -0.05], [0.17, 0.06], [0.15, 0.13], [0.105, 0.185], [0.07, 0.2]], 0.004), '#ffffff'),
   part(ball, '#ffffff', { at: [0, 0.14, 0], size: [0.158, 0.07, 0.128] }),
 ]
-const band = (r: number, y: number, thick: number, hex: string) => part(new TorusGeometry(r, thick, 8, 30), hex, { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })
 const hoodie = model(
   ...loose(),
   part(new TorusGeometry(0.108, 0.04, 12, 28), '#f1f1f1', { at: [0, 0.19, -0.025], turn: [Math.PI / 2 - 0.35, 0, 0] }),
-  part(new TorusGeometry(0.168, 0.02, 10, 30), '#d9d9d9', { at: [0, -0.185, 0], turn: [Math.PI / 2, 0, 0] }),
+  hoop(0.168, -0.185, '#d9d9d9', 0.02),
   part(box(0.17, 0.085, 0.03, 0.014), '#e4e4e4', { at: [0, -0.085, 0.178], turn: [-0.02, 0, 0] }),
   ...sides.map((s) => part(new CapsuleGeometry(0.0075, 0.09, 4, 8), '#ffffff', { at: [s * 0.04, 0.1, 0.152], turn: [0.32, 0, 0] })),
 )
 const sleeve = model(
   part(new CapsuleGeometry(0.07, 0.13, 8, 18, 8), '#ffffff', { at: [0, -0.1, 0] }),
-  part(new TorusGeometry(0.05, 0.017, 8, 20), '#d9d9d9', { at: [0, -0.205, 0], turn: [Math.PI / 2, 0, 0] }),
+  hoop(0.05, -0.205, '#d9d9d9', 0.017),
 )
 const STRIPE = '#5b6b7a'
 const tops = {
   hoodie,
-  tee: model(...loose(), band(0.082, 0.193, 0.014, '#e0e0e0'), part(ball, '#ffffff', { at: [0, 0.0, 0.176], size: [0.05, 0.05, 0.012] })),
-  stripes: model(...loose(), band(0.082, 0.193, 0.018, STRIPE), ...[[0.183, -0.14], [0.188, -0.06], [0.177, 0.02], [0.161, 0.095]].map(([r, y]) => band(r, y, 0.0085, STRIPE))),
+  tee: model(...loose(), hoop(0.082, 0.193, '#e0e0e0', 0.014), part(ball, '#ffffff', { at: [0, 0.0, 0.176], size: [0.05, 0.05, 0.012] })),
+  stripes: model(...loose(), hoop(0.082, 0.193, STRIPE, 0.018), ...[[0.183, -0.14], [0.188, -0.06], [0.177, 0.02], [0.161, 0.095]].map(([r, y]) => hoop(r, y, STRIPE))),
 }
 const sleeves = eachBendable('arm', {
   hoodie: sleeve,
-  tee: model(part(new CylinderGeometry(0.066, 0.084, 0.13, 18, 5), '#ffffff', { at: [0, -0.045, 0] }), rounded(0.066), band(0.082, -0.108, 0.008, '#e0e0e0')),
-  soft: model(part(new CylinderGeometry(0.058, 0.072, 0.115, 18, 5), '#ffffff', { at: [0, -0.045, 0] }), rounded(0.059), band(0.071, -0.101, 0.005, TRIM)),
-  stripes: model(part(new CapsuleGeometry(0.066, 0.13, 8, 18, 8), '#ffffff', { at: [0, -0.1, 0] }), ...[-0.05, -0.105, -0.16].map((y) => band(0.066, y, 0.0075, STRIPE))),
+  tee: model(part(new CylinderGeometry(0.066, 0.084, 0.13, 18, 5), '#ffffff', { at: [0, -0.045, 0] }), rounded(0.066), hoop(0.082, -0.108, '#e0e0e0')),
+  soft: model(part(new CylinderGeometry(0.058, 0.072, 0.115, 18, 5), '#ffffff', { at: [0, -0.045, 0] }), rounded(0.059), hoop(0.071, -0.101, TRIM, 0.005)),
+  stripes: model(part(new CapsuleGeometry(0.066, 0.13, 8, 18, 8), '#ffffff', { at: [0, -0.1, 0] }), ...[-0.05, -0.105, -0.16].map((y) => hoop(0.066, y, STRIPE))),
 })
-const trousers = model(
-  part(new CylinderGeometry(0.083, 0.094, 0.27, 20, 10), '#ffffff', { at: [0, -0.12, 0] }), rounded(0.083),
-  part(new TorusGeometry(0.089, 0.011, 8, 22), '#dcdcdc', { at: [0, -0.25, 0], turn: [Math.PI / 2, 0, 0] }),
-)
-const shorts = model(
-  part(new CylinderGeometry(0.084, 0.098, 0.16, 20, 6), '#ffffff', { at: [0, -0.065, 0] }), rounded(0.084),
-  part(new TorusGeometry(0.095, 0.009, 8, 22), '#dcdcdc', { at: [0, -0.142, 0], turn: [Math.PI / 2, 0, 0] }),
-)
+const streetLegs = eachBendable('leg', {
+  trousers: model(
+    part(new CylinderGeometry(0.083, 0.094, 0.27, 20, 10), '#ffffff', { at: [0, -0.12, 0] }), rounded(0.083),
+    hoop(0.089, -0.25, '#dcdcdc', 0.011),
+  ),
+  shorts: model(
+    part(new CylinderGeometry(0.084, 0.098, 0.16, 20, 6), '#ffffff', { at: [0, -0.065, 0] }), rounded(0.084),
+    hoop(0.095, -0.142, '#dcdcdc'),
+  ),
+  shoe: model(
+    part(ball, '#ffffff', { at: [0, -0.292, 0.04], size: [0.07, 0.05, 0.11] }),
+    part(box(0.145, 0.03, 0.225, 0.014), '#4c5560', { at: [0, -0.33, 0.04] }),
+    part(box(0.13, 0.014, 0.05, 0.006), '#ff7d6b', { at: [0, -0.262, 0.08], turn: [0.5, 0, 0] }),
+  ),
+})
 const skirt = model(
   part(new CylinderGeometry(0.15, 0.225, 0.2, 14, 1), '#ffffff', { at: [0, -0.245, 0] }),
-  part(new TorusGeometry(0.224, 0.009, 8, 28), '#dcdcdc', { at: [0, -0.343, 0], turn: [Math.PI / 2, 0, 0] }),
+  hoop(0.224, -0.343, '#dcdcdc'),
 )
-const shoe = model(
-  part(ball, '#ffffff', { at: [0, -0.292, 0.04], size: [0.07, 0.05, 0.11] }),
-  part(box(0.145, 0.03, 0.225, 0.014), '#4c5560', { at: [0, -0.33, 0.04] }),
-  part(box(0.13, 0.014, 0.05, 0.006), '#ff7d6b', { at: [0, -0.262, 0.08], turn: [0.5, 0, 0] }),
-)
-eachBendable('leg', { a: geo.leg, trousers, shorts, shoe })
-bendable('arm', geo.arm)
 const legs = eachBendable('leg', { short: tube(0.071, 0.0, 0.1), knee: tube(0.07, 0.0, 0.2) })
 const arms = eachBendable('arm', { short: tube(0.057, -0.03, 0.1), long: tube(0.055, -0.03, 0.225) })
 
 const sole = (y: number, h: number, hex: string) => part(new CylinderGeometry(1, 0.96, h, 28), hex, { at: [0, y, 0.04], size: [0.071, 1, 0.118] })
 const upper = (size: [number, number, number]) => part(ball, '#ffffff', { at: [0, -0.292, 0.04], size })
+const feet = (shapes: BufferGeometry[]) => shapes.map((g) => bendable('leg', g))
 /** By `Outfit.feet.style`: running shoes, high tops, and flat training shoes; ankle socks, knee socks, and grip socks with toes. */
 const footwear: Record<HallArea, BufferGeometry[]> = {
-  gym: [
+  gym: feet([
     model(upper([0.07, 0.052, 0.112]), sole(-0.33, 0.036, '#f2f2f2'), part(new CylinderGeometry(1, 0.96, 0.012, 28), '#8a8f96', { at: [0, -0.345, 0.04], size: [0.0725, 1, 0.12] }),
       ...sides.map((s) => part(box(0.008, 0.016, 0.1, 0.003), '#5d646c', { at: [s * 0.069, -0.292, 0.04], turn: [0.35, 0, 0] })),
       ...[0.06, 0.085].map((z) => part(box(0.075, 0.009, 0.012, 0.004), '#5d646c', { at: [0, -0.258 - (z - 0.06) * 0.6, z], turn: [0.4, 0, 0] }))),
@@ -196,16 +200,15 @@ const footwear: Record<HallArea, BufferGeometry[]> = {
       part(ball, '#dfe3e6', { at: [0, -0.302, 0.118], size: [0.05, 0.03, 0.04] }),
       ...[-0.232, -0.25].map((y) => part(box(0.06, 0.009, 0.012, 0.004), '#5d646c', { at: [0, y, 0.077] }))),
     model(upper([0.072, 0.046, 0.108]), sole(-0.328, 0.022, '#4c5560'), part(box(0.15, 0.016, 0.05, 0.007), '#7d858d', { at: [0, -0.258, 0.055], turn: [0.35, 0, 0] })),
-  ],
-  yoga: [
+  ]),
+  yoga: feet([
     model(part(ball, '#ffffff', { at: [0, -0.29, 0.035], size: [0.063, 0.047, 0.098] }), part(new CylinderGeometry(0.063, 0.063, 0.03, 18), '#ffffff', { at: [0, -0.258, 0] }), hoop(0.064, -0.244)),
     model(part(ball, '#ffffff', { at: [0, -0.29, 0.035], size: [0.063, 0.047, 0.098] }), part(new CylinderGeometry(0.0745, 0.073, 0.12, 18, 5), '#ffffff', { at: [0, -0.21, 0] }), hoop(0.075, -0.152), hoop(0.075, -0.172, '#f2f2f2')),
     model(part(ball, '#ffffff', { at: [0, -0.29, 0.025], size: [0.063, 0.047, 0.088] }), part(new CylinderGeometry(0.063, 0.063, 0.03, 18), '#ffffff', { at: [0, -0.258, 0] }), hoop(0.064, -0.244),
       ...[-2, -1, 0, 1, 2].map((i) => part(ball, '#ffffff', { at: [i * 0.0225, -0.305, 0.112 - Math.abs(i) * 0.008], size: [0.0125, 0.02, 0.024] })),
       ...[-0.02, 0.02, 0.06].flatMap((z) => sides.map((s) => part(ball, TRIM, { at: [s * 0.025, -0.334, z], size: 0.009 })))),
-  ],
+  ]),
 }
-for (const shapes of Object.values(footwear)) for (const g of shapes) bendable('leg', g)
 
 /** Round the head over the hair: a thin sports band, a wide soft band, and one with a bow. */
 const loopOf = (thick: number, tall: number) => {
@@ -230,29 +233,27 @@ const bands = [model(loopOf(0.035, 0.016)), model(loopOf(0.04, 0.04)), model(loo
 /** One leg of a pair of trousers through [down the leg, half width], rounded at the hip and smooth enough to bend. */
 const trouser = (stops: [number, number][], ...trims: BufferGeometry[]) => {
   const curve = new CatmullRomCurve3(stops.map(([down, r]) => new Vector3(r, -down, 0)))
-  return model(part(new LatheGeometry(curve.getPoints(18).reverse().map(({ x, y }) => new Vector2(x, y)), 22), '#ffffff'), rounded(stops[0][1]), ...trims)
+  return bendable('leg', model(part(turned(curve.getPoints(18).reverse().map(({ x, y }) => [x, y]), 22), '#ffffff'), rounded(stops[0][1]), ...trims))
 }
-const cuff = (down: number, r: number, thick: number, hex = '#d5d9de') => part(new TorusGeometry(r, thick, 8, 24), hex, { at: [0, -down, 0], turn: [Math.PI / 2, 0, 0] })
 /** A stripe down both sides. */
 const piping = (from: number, to: number, r: number) => sides.map((s) => part(box(0.008, to - from, 0.022, 0.003), '#eef1f4', { at: [s * r, -(from + to) / 2, 0] }))
-const leggings = trouser([[0, 0.07], [0.08, 0.071], [0.16, 0.069], [0.245, 0.066]], cuff(0.243, 0.066, 0.005, TRIM))
+const leggings = trouser([[0, 0.07], [0.08, 0.071], [0.16, 0.069], [0.245, 0.066]], hoop(0.066, -0.243, TRIM, 0.005))
 /** By `Outfit.bottom.style`: shorts, joggers, leggings; leggings, wide trousers, harem trousers. */
 const BOTTOMS: Record<HallArea, BufferGeometry[]> = {
   gym: [
-    trouser([[0, 0.07], [0.05, 0.077], [0.125, 0.087]], cuff(0.124, 0.086, 0.005, TRIM), ...piping(0.03, 0.12, 0.081)),
-    trouser([[0, 0.07], [0.08, 0.079], [0.15, 0.08], [0.21, 0.074], [0.235, 0.064]], cuff(0.24, 0.061, 0.014), ...piping(0.03, 0.19, 0.078)),
+    trouser([[0, 0.07], [0.05, 0.077], [0.125, 0.087]], hoop(0.086, -0.124, TRIM, 0.005), ...piping(0.03, 0.12, 0.081)),
+    trouser([[0, 0.07], [0.08, 0.079], [0.15, 0.08], [0.21, 0.074], [0.235, 0.064]], hoop(0.061, -0.24, '#d5d9de', 0.014), ...piping(0.03, 0.19, 0.078)),
     leggings,
   ],
   yoga: [
     leggings,
-    trouser([[0, 0.07], [0.08, 0.078], [0.16, 0.093], [0.255, 0.112]], cuff(0.254, 0.111, 0.005, TRIM)),
-    trouser([[0, 0.071], [0.07, 0.092], [0.14, 0.105], [0.2, 0.094], [0.24, 0.063]], cuff(0.243, 0.061, 0.01)),
+    trouser([[0, 0.07], [0.08, 0.078], [0.16, 0.093], [0.255, 0.112]], hoop(0.111, -0.254, TRIM, 0.005)),
+    trouser([[0, 0.071], [0.07, 0.092], [0.14, 0.105], [0.2, 0.094], [0.24, 0.063]], hoop(0.061, -0.243, '#d5d9de', 0.01)),
   ],
 }
-for (const g of new Set(Object.values(BOTTOMS).flat())) bendable('leg', g)
 /** Hips and waistband that run smoothly into both legs. */
 const hips = slim(model(
-  part(new LatheGeometry([[0, -0.214], [0.1, -0.212], [0.146, -0.195], [0.158, -0.15], [0.163, -0.08], [0.164, -0.03], [0.157, 0.018]].map(([x, y]) => new Vector2(x, y)), 30), '#ffffff'),
+  part(turned([[0, -0.214], [0.1, -0.212], [0.146, -0.195], [0.158, -0.15], [0.163, -0.08], [0.164, -0.03], [0.157, 0.018]]), '#ffffff'),
   part(new CylinderGeometry(0.158, 0.1635, 0.034, 30, 1, true), TRIM, { at: [0, 0.012, 0] }),
 ))
 const slimTorso = slim(geo.torso.clone())
@@ -266,14 +267,14 @@ const hallTops = {
   tank: model(upTo(0.15, 0.008), ...sides.map((s) => part(new TorusGeometry(0.083, 0.021, 10, 20, Math.PI), '#ffffff', { at: [s * 0.078, 0.128, 0], turn: [0, Math.PI / 2, 0], size: [1.12, 0.92, 1] })), hoop(0.127, 0.146)),
   // A soft tee that follows the body and falls over the waistband.
   soft: model(
-    part(new LatheGeometry([[0.18, -0.085], [0.178, -0.07], [0.173, -0.01], [0.167, 0.035], [0.153, 0.085], [0.14, 0.13], [0.1, 0.188], [0.07, 0.202]].map(([x, y]) => new Vector2(x, y)), 30), '#ffffff'),
+    part(turned([[0.18, -0.085], [0.178, -0.07], [0.173, -0.01], [0.167, 0.035], [0.153, 0.085], [0.14, 0.13], [0.1, 0.188], [0.07, 0.202]]), '#ffffff'),
     part(ball, '#ffffff', { at: [0, 0.148, 0], size: [0.148, 0.058, 0.108] }), hoop(0.18, -0.083), hoop(0.072, 0.2),
   ),
   // Two fronts crossing over the chest, tied at the side.
   wrap: model(
     upTo(0.2, 0.011), part(ball, '#ffffff', { at: [0, 0.16, 0], size: [0.126, 0.058, 0.098] }),
     ...sides.map((s) => part(pipe([[s * 0.062, 0.205, 0.03], [s * 0.052, 0.165, 0.106], [s * 0.012, 0.09, 0.146], [-s * 0.062, 0.02, 0.146], [-s * 0.128, -0.012, 0.094]], 0.0085, 28), TRIM)),
-    part(new TorusGeometry(0.158, 0.014, 8, 32), TRIM, { at: [0, 0.022, 0], turn: [Math.PI / 2, 0, 0] }),
+    hoop(0.158, 0.022, TRIM, 0.014),
     ...[0.03, -0.03].map((x) => part(ball, TRIM, { at: [0.118 + x * 0.6, 0.014 + Math.abs(x) * 0.4, 0.118 - x * 0.6], size: [0.03, 0.017, 0.014], turn: [0, 0.75, x * 12] })),
     ...[0.1, 0.13].map((x, i) => part(new CapsuleGeometry(0.0075, 0.075, 4, 8), TRIM, { at: [x, -0.045, 0.135 - i * 0.022], turn: [0.1, 0, i ? 0.22 : -0.1] })),
   ),
@@ -600,9 +601,9 @@ type Side = 'L' | 'R'
 export type Parts = Partial<Record<Part, Object3D | null>> & { joints?: Partial<Record<`${'arm' | 'leg'}${Side}`, Joint>> }
 
 const STILL = new Matrix4()
-/** Holds a limb however it bends, so those out of sight are not drawn. */
-const LIMB_BOUNDS = new Sphere(new Vector3(), 0.5)
-/** `bones` makes a mesh bend with its limb; the skin alone then casts the shadow, which clothes would only repeat. */
+/** Holds all limbs however they bend, so those out of sight are not drawn. */
+const LIMB_BOUNDS = new Sphere(new Vector3(), 1)
+/** `bones` makes a mesh bend with its limbs; the skin alone then casts the shadow, which clothes would only repeat. */
 type MeshProps = { shape: BufferGeometry; material?: MeshStandardMaterial; bones?: Skeleton; children?: ReactNode }
 const Shaped = ({ shape, material, bones, children }: MeshProps) => bones
   ? <skinnedMesh geometry={shape} material={material} castShadow={material === mat.skin} boundingSphere={LIMB_BOUNDS} ref={(m: SkinnedMesh | null) => { m?.bind(bones, STILL) }}>{children}</skinnedMesh>
@@ -627,34 +628,46 @@ export function strike(parts: Parts, f: Frame) {
   LIMB_NAMES.forEach((name, i) => pose(parts[name]!, parts.joints![name]!, f, 4 + i * 5))
 }
 export const LIMB_NAMES = ['armL', 'armR', 'legL', 'legR'] as const
-type LimbName = `${'arm' | 'leg'}${Side}`
-type LimbProps = { name: LimbName; parts: RefObject<Parts>; /** Longer and stronger, for training. */
-  long?: boolean; clothes: (bones: Skeleton) => ReactNode; foot?: ReactNode } & GlowProps
-/** An arm or leg with its elbow or knee; `foot` moves with the ankle. */
-function Limb({ name, parts, long = false, clothes, muscles, mine, foot }: LimbProps) {
-  const kind = name.startsWith('arm') ? 'arm' : 'leg'
+type LimbName = (typeof LIMB_NAMES)[number]
+const kindOf = (name: LimbName) => (name.startsWith('arm') ? 'arm' : 'leg')
+/** Elbows and knees, and one skeleton for everything that bends with them. `long` limbs are stronger, for training. */
+function useRig(long: boolean) {
+  const rig = useMemo(() => {
+    const joints = {} as Record<LimbName, Joint>
+    const bones: Bone[] = []
+    const rest: Matrix4[] = []
+    for (const name of LIMB_NAMES) {
+      const j = joints[name] = joint(kindOf(name), long)
+      const drawn = joint(kindOf(name))
+      // Clothes and skin are drawn at the short length; longer bones then stretch them.
+      let down = 0
+      for (const bone of ['root', 'mid', 'low', 'end'] as const) {
+        bones.push(j[bone])
+        rest.push(new Matrix4().makeTranslation(0, -(down += drawn[bone].position.y), 0))
+      }
+    }
+    return { joints, bones: new Skeleton(bones, rest) }
+  }, [long])
+  useEffect(() => () => rig.bones.dispose(), [rig])
+  return rig
+}
+
+type LimbProps = { name: LimbName; parts: RefObject<Parts>; j: Joint; long: boolean; /** Moves with the hand or foot. */
+  children?: ReactNode } & GlowProps
+/** The bones of an arm or leg, and what is fastened to them. */
+function Limb({ name, parts, j, long, muscles, mine, children }: LimbProps) {
+  const kind = kindOf(name)
   const { x, y } = LIMBS[kind]
-  const { j, bones } = useMemo(() => {
-    const j = joint(kind, long)
-    const drawn = joint(kind)
-    const chain: Bone[] = [j.root, j.mid, j.low, j.end]
-    // Clothes and skin are drawn at the short length; longer bones then stretch them.
-    let down = 0
-    return { j, bones: new Skeleton(chain, [drawn.root, drawn.mid, drawn.low, drawn.end].map((b) => new Matrix4().makeTranslation(0, -(down += b.position.y), 0))) }
-  }, [kind, long])
-  useEffect(() => () => bones.dispose(), [bones])
   return (
     <group ref={(o) => {
       parts.current[name] = o
       parts.current.joints = { ...parts.current.joints, [name]: j }
     }} position={[name.endsWith('L') ? x : -x, y, 0]} scale={long ? LIMB_SCALE : 1}>
-      <Shaped shape={kind === 'arm' ? geo.arm : geo.leg} material={mat.skin} bones={bones} />
-      {clothes(bones)}
       <primitive object={j.root}>
         <Glow muscles={muscles} mine={mine} on={`${kind}Top`} />
         <primitive object={j.mid}><primitive object={j.low}>
           <Glow muscles={muscles} mine={mine} on={`${kind}Low`} />
-          <primitive object={j.end}>{foot}</primitive>
+          <primitive object={j.end}>{children}</primitive>
         </primitive></primitive>
       </primitive>
     </group>
@@ -669,22 +682,23 @@ type AvatarProps = { look: Look; /** From `faceFor`. */ face?: number; parts: Re
 /** A friend standing at the origin with feet at -0.5; `parts` lets the owner move the limbs. */
 export function Avatar({ look, face = 0, outfit, parts, street, active, muscles, mine }: AvatarProps) {
   const suit = SUITS[look.gender][look.suit.style]
+  const { joints, bones } = useRig(!!active)
   const set = (key: Part) => (o: Object3D | null) => { parts.current[key] = o }
   const wear = active && { top: HALL_TOPS[outfit][active.top.style], leg: BOTTOMS[outfit][active.bottom.style], shoe: footwear[outfit][active.feet.style] }
   const knitted = wear?.top === 'tee' || wear?.top === 'hoodie'
-  const sleeveOf = (bones: Skeleton) => {
+  const sleeveOf = () => {
     if (street) return <Fabric bones={bones} shape={sleeves[street.top]} color={street.topColor} />
     if (!wear) return suit.arm && <Cloth bones={bones} shape={arms[suit.arm]} color={look.suit.color} />
     if (wear.top === 'tank') return null
     if (wear.top === 'tee' || wear.top === 'hoodie') return <Fabric bones={bones} shape={sleeves[wear.top]} color={active.top.color} />
     return <Cloth bones={bones} shape={wear.top === 'soft' ? sleeves.soft : arms.long} color={active.top.color} roughness={0.75} />
   }
-  const legOf = (bones: Skeleton) => {
+  const legOf = () => {
     if (street) {
       return (
         <>
-          {street.bottom !== 'skirt' && <Fabric bones={bones} weave="cord" shape={street.bottom === 'shorts' ? shorts : trousers} color={street.bottomColor} />}
-          <Shaped bones={bones} shape={shoe} material={painted} />
+          {street.bottom !== 'skirt' && <Fabric bones={bones} weave="cord" shape={streetLegs[street.bottom]} color={street.bottomColor} />}
+          <Shaped bones={bones} shape={streetLegs.shoe} material={painted} />
         </>
       )
     }
@@ -694,13 +708,6 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
         <Cloth bones={bones} shape={wear.leg} color={active.bottom.color} roughness={0.8} />
         {outfit === 'yoga' ? <Fabric bones={bones} shape={wear.shoe} color={active.feet.color} /> : <Cloth bones={bones} shape={wear.shoe} color={active.feet.color} roughness={0.6} />}
       </>
-    )
-  }
-  const limb = (name: LimbName) => {
-    const arm = name.startsWith('arm')
-    return (
-      <Limb key={name} name={name} parts={parts} long={!!active} clothes={arm ? sleeveOf : legOf} muscles={muscles} mine={mine}
-        foot={!arm && outfit === 'swim' && <group ref={set(name === 'legL' ? 'finL' : 'finR')} position-y={LIMBS.leg.ankle - 0.285} visible={false}><Fin look={look} /></group>} />
     )
   }
   const decor = capDecor[look.cap.style]
@@ -715,7 +722,14 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
           </>
         )}
       <Glow muscles={muscles} mine={mine} on="trunk" />
-      {LIMB_NAMES.map(limb)}
+      <Shaped shape={geo.limbs} material={mat.skin} bones={bones} />
+      {sleeveOf()}
+      {legOf()}
+      {LIMB_NAMES.map((name) => (
+        <Limb key={name} name={name} parts={parts} j={joints[name]} long={!!active} muscles={muscles} mine={mine}>
+          {outfit === 'swim' && name.startsWith('leg') && <group ref={set(name === 'legL' ? 'finL' : 'finR')} position-y={LIMBS.leg.ankle - 0.285} visible={false}><Fin look={look} /></group>}
+        </Limb>
+      ))}
       <group position-y={active ? HEAD_Y : 0.44} scale={active ? 1 : 1.24} ref={set('head')}>
         <mesh geometry={geo.head} material={mat.skin} castShadow />
         <mesh geometry={geo.face} material={faces[look.gender][face]()} />

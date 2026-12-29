@@ -36,7 +36,8 @@ export function createSound() {
   let pull: AudioBuffer | null = null
   let arm = 1
   let where: Area = 'plaza'
-  /** Loaded on the first visit to a hall. */
+  /** The pool's recording and the songs are loaded on the first visit. */
+  let poolAsked = false
   const songs: Partial<Record<HallArea, GainNode>> = {}
   try {
     muted = localStorage.getItem(KEY) === '1'
@@ -61,8 +62,21 @@ export function createSound() {
     if (!r.ok) throw new Error(String(r.status))
     return ctx?.decodeAudioData(await r.arrayBuffer())
   }
+  const loop = (audio: AudioContext, buffer: AudioBuffer, to: AudioNode) => {
+    const src = audio.createBufferSource()
+    src.buffer = buffer
+    src.loop = true
+    src.connect(to)
+    src.start()
+    return src
+  }
   const tune = () => {
     if (!ctx || !out) return
+    if (pool && !poolAsked && (where === 'locker' || where === 'shower' || where === 'pool')) {
+      const [audio, to] = [ctx, pool]
+      poolAsked = true
+      load('/audio/pool.mp3').then((clip) => { if (clip && audio.state !== 'closed') loop(audio, seamless(audio, clip), to) }).catch(() => { poolAsked = false })
+    }
     const hall = where.startsWith('gym') ? 'gym' : where.startsWith('yoga') ? 'yoga' : null
     if (hall && !songs[hall]) {
       const audio = ctx
@@ -71,14 +85,10 @@ export function createSound() {
       gain.connect(out)
       load(`/audio/${hall}.mp3`).then((song) => {
         if (!song || audio.state === 'closed') return
-        const src = audio.createBufferSource()
-        src.buffer = song
-        src.loop = true
+        const src = loop(audio, song, gain)
         // The file repeats its start at the end, so any window one round long has no seam.
         src.loopStart = 1
         src.loopEnd = 1 + MUSIC[hall].seconds
-        src.connect(gain)
-        src.start()
       }).catch(() => { delete songs[hall] })
     }
     for (const [name, gain] of Object.entries(songs)) gain.gain.setTargetAtTime(name !== hall ? 0 : MUSIC[hall].loud * (where === hall ? 1 : THROUGH_DOOR), ctx.currentTime, 0.5)
@@ -135,7 +145,7 @@ export function createSound() {
       const wet = audio.createGain()
       wet.gain.value = 0.35
       hall.connect(wet).connect(out)
-      const target = pool = ctx.createGain()
+      pool = ctx.createGain()
       pool.gain.value = level.pool
       pool.connect(out)
       // Falling water for the fountain and the shower.
@@ -144,27 +154,14 @@ export function createSound() {
       const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
       const data = noise.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
-      const stream = ctx.createBufferSource()
-      stream.buffer = noise
-      stream.loop = true
       const soft = ctx.createBiquadFilter()
       soft.type = 'bandpass'
       soft.frequency.value = 1900
       soft.Q.value = 0.5
-      stream.connect(soft).connect(water).connect(out)
-      stream.start()
+      loop(audio, noise, soft)
+      soft.connect(water).connect(out)
       tune()
       load('/audio/stroke.mp3').then((buffer) => { pull = buffer ?? null }).catch(() => {})
-      load('/audio/pool.mp3')
-        .then((buffer) => {
-          if (!buffer) return
-          const src = audio.createBufferSource()
-          src.buffer = seamless(audio, buffer)
-          src.loop = true
-          src.connect(target)
-          src.start()
-        })
-        .catch(() => {})
     },
     setMuted(m: boolean) {
       muted = m
@@ -234,6 +231,7 @@ export function createSound() {
       document.removeEventListener('click', apply)
       void ctx?.close()
       ctx = null
+      poolAsked = false
       for (const name of ['gym', 'yoga'] as const) delete songs[name]
     },
   }

@@ -28,6 +28,10 @@ export function Room({ wall, floor, halfWidth = HALF, halfDepth = HALF, high = H
   )
 }
 
+/** Plain painted walls, seen from the inside. */
+export const wallPaint = (color: string, emissive: string) => new MeshStandardMaterial({ color, emissive, emissiveIntensity: 0.35, roughness: 0.9, side: BackSide })
+const rugOf = (color: string) => textured(new MeshStandardMaterial({ color, roughness: 1 }), 'felt', 9)
+
 export const tiled = (repeat: number, tones: string[], gap: string) => {
   const map = canvasTexture(256, 256, (g) => {
     g.fillStyle = gap
@@ -65,12 +69,12 @@ const mirrorGlass = new MeshStandardMaterial({ color: '#dff4fa', roughness: 0.02
 
 const lockerOnce = once(() => ({
   row: lockers(),
-  rug: textured(new MeshStandardMaterial({ color: '#5fa9a8', roughness: 1 }), 'felt', 9),
-  wall: new MeshStandardMaterial({ color: '#ffeeda', emissive: '#5a4836', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }),
+  rug: rugOf('#5fa9a8'),
+  wall: wallPaint('#ffeeda', '#5a4836'),
   /** The same room in the colours of the gym and the yoga room. */
   halls: {
-    gym: { wall: new MeshStandardMaterial({ color: '#ffe0d2', emissive: '#5a3c30', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }), rug: textured(new MeshStandardMaterial({ color: '#e0785c', roughness: 1 }), 'felt', 9) },
-    yoga: { wall: new MeshStandardMaterial({ color: '#ece6fb', emissive: '#45405a', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }), rug: textured(new MeshStandardMaterial({ color: '#9a8bd0', roughness: 1 }), 'felt', 9) },
+    gym: { wall: wallPaint('#ffe0d2', '#5a3c30'), rug: rugOf('#e0785c') },
+    yoga: { wall: wallPaint('#ece6fb', '#45405a'), rug: rugOf('#9a8bd0') },
   },
   floor: textured(new MeshStandardMaterial({ map: tiled(3, ['#d9b489', '#d2ab7e', '#dfbd95', '#cda476'], '#b98f63'), roughness: 0.6 }), 'plaster', 5),
 }))
