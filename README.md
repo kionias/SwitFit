@@ -31,11 +31,15 @@ node scripts/bots.mjs http://localhost:8787 <방 코드> 29     # 가상 친구 
 
 ## 배포
 
-Cloudflare 계정이 필요하다.
+Cloudflare의 **Workers**에서 이 GitHub 저장소를 연결한다. Pages가 아니다.
 
-```bash
-npx wrangler login
-npm run deploy     # 타입 검사와 테스트를 통과해야 배포된다
-```
+| 항목 | 값 |
+|---|---|
+| 프로젝트 이름 | `swim-pool` (`wrangler.jsonc`의 `name`과 같아야 한다) |
+| 프로덕션 브랜치 | `main` |
+| 빌드 명령어 | `npm run build` |
+| 배포 명령어 | `npx wrangler deploy` |
+
+환경 변수는 필요 없다. 연결한 뒤에는 `main`에 올릴 때마다 배포된다. 직접 배포하려면 `npx wrangler login` 후 `npm run deploy`를 실행한다.
 
 공유 이미지가 보이지 않는 메신저가 있으면 `index.html`의 `og:image`를 배포 주소를 포함한 전체 주소로 바꾼다.

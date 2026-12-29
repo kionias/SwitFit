@@ -1,7 +1,8 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { useCallback, useEffect, useRef } from 'react'
-import { Vector3 } from 'three'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { NeutralToneMapping, Object3D, PMREMGenerator, Vector3 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { type Act, type Point, sample } from '../../shared/motion'
 import { SAYINGS } from '../../shared/protocol'
 import type { RoomState } from '../net'
@@ -13,14 +14,58 @@ const BUSY_MS = 15
 const HOLD_MS = 1500
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** 30 fps while watching, 60 while touching: this page stays open for a long time on phones. */
-function Pacer() {
+const SLOW_MS = 45
+const SLOW_FRAMES = 60
+
+/** Low sun behind the windows, plus soft reflections on everything glossy. */
+function Light({ shadows }: { shadows: boolean }) {
+  const { gl, scene } = useThree()
+  const [aim] = useState(() => new Object3D())
+  useEffect(() => {
+    const maker = new PMREMGenerator(gl)
+    const room = new RoomEnvironment()
+    const env = maker.fromScene(room, 0.04)
+    scene.environment = env.texture
+    scene.environmentIntensity = 0.34
+    return () => {
+      scene.environment = null
+      env.dispose()
+      room.dispose()
+      maker.dispose()
+    }
+  }, [gl, scene])
+  aim.position.set(0, 0, 12.5)
+  return (
+    <>
+      <primitive object={aim} />
+      <directionalLight
+        target={aim} position={[-23, 22, 25]} intensity={3.9} color="#ffdfb0" castShadow={shadows}
+        shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-radius={3}
+        shadow-camera-left={-24} shadow-camera-right={24} shadow-camera-top={20} shadow-camera-bottom={-20} shadow-camera-near={1} shadow-camera-far={75}
+      />
+    </>
+  )
+}
+
+/**
+ * 30 fps while watching, 60 while touching: this page stays open for a long time on phones.
+ * Calls `onSlow` when the device cannot even keep the calm rate.
+ */
+function Pacer({ onSlow }: { onSlow: () => void }) {
   const { invalidate, gl } = useThree()
   useEffect(() => {
     let last = 0
     let busyUntil = 0
+    let slow = 0
     let id = requestAnimationFrame(function loop(t) {
-      if (t - last >= (t < busyUntil ? BUSY_MS : CALM_MS)) {
+      const gap = t - last
+      if (gap >= (t < busyUntil ? BUSY_MS : CALM_MS)) {
+        // Long gaps are hidden tabs or loading, not a slow device.
+        if (gap < 500) slow = Math.max(0, slow + (gap > SLOW_MS ? 1 : -1))
+        if (slow >= SLOW_FRAMES) {
+          slow = 0
+          onSlow()
+        }
         last = t
         invalidate()
       }
@@ -34,7 +79,7 @@ function Pacer() {
       cancelAnimationFrame(id)
       for (const e of events) el.removeEventListener(e, touch)
     }
-  }, [gl, invalidate])
+  }, [gl, invalidate, onSlow])
   return null
 }
 
@@ -89,11 +134,15 @@ export default function Scene({ room, now, onLane, onFloor, onPick }: Props) {
   const players = room ? [...room.players.values()] : []
   const me = room?.selfId ? room.players.get(room.selfId) : undefined
   const tags = useRef(new Map<string, HTMLElement>())
+  // 0: everything, 1: fewer pixels, 2: no shadows either.
+  const [saving, setSaving] = useState(0)
+  const onSlow = useCallback(() => setSaving((n) => Math.min(2, n + 1)), [])
   const tag = useCallback((id: string) => tags.current.get(id), [])
   return (
     <>
-    <Canvas className="scene" flat dpr={[1, 1.5]} frameloop="demand" camera={{ fov: 42, near: 0.2, far: 160 }}>
-      <Pacer />
+    <Canvas className="scene" shadows="percentage" dpr={saving ? 1 : [1, 1.5]} gl={{ toneMapping: NeutralToneMapping }} frameloop="demand" camera={{ fov: 42, near: 0.2, far: 160 }}>
+      <Pacer onSlow={onSlow} />
+      <Light shadows={saving < 2} />
       <Follow act={me?.act} now={now} />
       <Pool onLane={onLane} onFloor={onFloor} />
       {players.map((p) => (
