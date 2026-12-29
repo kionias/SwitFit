@@ -1,7 +1,7 @@
-// Fills a pool with pretend friends: node scripts/bots.mjs <url> <room> [count=29] [seconds=60] [pool|plaza]
+// Fills a pool with pretend friends: node scripts/bots.mjs <url> <room> [count=29] [seconds=60] [pool|plaza|gym|yoga]
 const [base, room, count = '29', seconds = '60', place = 'pool'] = process.argv.slice(2)
 if (!base || !room) {
-  console.error('usage: node scripts/bots.mjs <url> <room> [count=29] [seconds=60] [pool|plaza]')
+  console.error('usage: node scripts/bots.mjs <url> <room> [count=29] [seconds=60] [pool|plaza|gym|yoga]')
   process.exit(2)
 }
 const { origin } = new URL(base)
@@ -24,13 +24,18 @@ function bot(i) {
       received++
       if (e.data === 'pong' || JSON.parse(e.data).t !== 'welcome') return
       let round = 0
+      const hall = place === 'gym' || place === 'yoga'
+      if (hall) send({ t: 'wear', area: place, outfit: { top: item(i), feet: item(i + 3), band: item(i + 5) } })
       send({ t: 'go', area: place })
+      if (hall) send({ t: 'use', n: i })
       if (place === 'pool' && i % 4 === 1) send({ t: 'gear', gear: 'board', on: true })
       if (place === 'pool' && i % 4 === 2) for (const gear of ['fins', 'snorkel']) send({ t: 'gear', gear, on: true })
       if (place === 'pool' && i % 10 !== 9) swim(0)
       setInterval(() => {
         if (i % 10 === 9) send({ t: 'say', n: round % 10 })
         else if (place === 'pool') swim(++round)
+        // One machine each, moving on together so nobody finds one taken for long.
+        else if (hall) send({ t: 'use', n: (i + ++round) % 30 })
         else send({ t: 'move', to: { x: Math.random() * 24 - 12, z: Math.random() * 24 - 12 } })
       }, 10_000)
       setInterval(() => send('ping'), 20_000)

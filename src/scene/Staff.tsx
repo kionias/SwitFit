@@ -12,7 +12,7 @@ export const GUARD_AT = { x: 9.7, z: 12.5 }
 const GUARD: Look = { gender: 'm', suit: { style: 1, color: '#e5322c' }, cap: { style: 0, color: '#ffc61f' }, goggles: { style: 1, color: '#e5322c' }, fins: { color: '#e5322c', tip: '#ffffff' } }
 const COACH: Look = { gender: 'f', suit: { style: 1, color: '#2d3e55' }, cap: { style: 0, color: '#1f62cf' }, goggles: { style: 0, color: '#ffffff' }, fins: { color: '#1f62cf', tip: '#ffffff' } }
 
-const whistle = model(
+export const whistle = model(
   part(new TorusGeometry(0.1, 0.006, 6, 24), '#e5322c', { at: [0, 0.12, 0.07], turn: [1.05, 0, 0], size: [1, 1.25, 1] }),
   part(new CylinderGeometry(0.026, 0.026, 0.03, 16), '#ffc61f', { at: [0, 0.0, 0.178], turn: [0, 0, Math.PI / 2] }),
   part(box(0.024, 0.018, 0.05, 0.006), '#ffc61f', { at: [0, 0.018, 0.2] }),

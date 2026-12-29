@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, roomFromPath } from '../shared/protocol'
+import { COUNT, MAX_MESSAGE, SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, roomFromPath } from '../shared/protocol'
 
 const clientId = '3f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3d'
 const item = (style: number, color = '#12abef') => ({ style, color })
 const look = { gender: 'f', suit: item(2), cap: item(0), goggles: item(1), fins: { color: '#c62f9b', tip: '#ffffff' } }
 const join = { t: 'join', name: '민지', look, clientId }
+const outfit = { top: item(0), feet: item(1), band: item(2) }
 const parse = (v: unknown) => parseClientMsg(JSON.stringify(v))
 
 describe('cleanName', () => {
@@ -31,6 +32,9 @@ describe('parseClientMsg', () => {
     { t: 'grab' },
     { t: 'throw', to: { x: 1, z: 2 } },
     { t: 'go', area: 'locker' },
+    { t: 'go', area: 'gym-locker' }, { t: 'go', area: 'gym' }, { t: 'go', area: 'yoga-locker' }, { t: 'go', area: 'yoga' },
+    { t: 'wear', area: 'gym', outfit }, { t: 'wear', area: 'yoga', outfit },
+    { t: 'use', n: 0 }, { t: 'use', n: COUNT - 1 },
     { t: 'look', look },
     { t: 'with', id: clientId },
     { t: 'say', n: SAYINGS.length - 1 },
@@ -44,6 +48,8 @@ describe('parseClientMsg', () => {
     { t: 'look', look: { ...look, gender: 'x' } }, { t: 'look', look: { ...look, cap: item(3) } },
     { t: 'look', look: { ...look, suit: item(0, 'red') } }, { t: 'look', look: { ...look, suit: item(0, '#fff;x') } },
     { t: 'look', look: { ...look, goggles: undefined } }, { t: 'look', look: { ...look, fins: undefined } }, { t: 'look', look: { ...look, fins: { color: '#c62f9b', tip: 'white' } } }, { t: 'go', area: 'roof' }, { t: 'go' }, { t: 'go', area: 'toString' },
+    { t: 'wear', area: 'pool', outfit }, { t: 'wear', area: 'gym' }, { t: 'wear', area: 'gym', outfit: { ...outfit, feet: item(3) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, band: item(0, 'red') } },
+    { t: 'use' }, { t: 'use', n: -1 }, { t: 'use', n: COUNT }, { t: 'use', n: 1.5 }, { t: 'use', n: '1' },
     { t: 'swim', lane: 0, stroke: 'fly', dive: 1 }, { t: 'gear', on: true }, { t: 'gear', gear: 'board', on: 'yes' }, { t: 'gear', gear: 'jetpack', on: true }, { t: 'throw' }, { t: 'throw', to: { x: 'a', z: 2 } },
     { t: 'move', to: { x: null, z: 0 } }, { t: 'move', to: { x: '1', z: 0 } }, { t: 'move' },
     { t: 'swim', lane: -1, stroke: 'free' }, { t: 'swim', lane: 6, stroke: 'free' },
@@ -59,6 +65,17 @@ describe('parseClientMsg', () => {
 
   test('the largest valid join fits in one message', () => {
     expect(parse({ ...join, name: '🏊'.repeat(10) })).not.toBeNull()
+  })
+
+  test('the longest message of every kind fits in the limit', () => {
+    const name = '🏊'.repeat(10)
+    for (const m of [{ ...join, name }, { t: 'look', look }, { t: 'wear', area: 'yoga', outfit }]) {
+      expect(JSON.stringify(m).length).toBeLessThan(MAX_MESSAGE)
+    }
+  })
+
+  test('outfits keep only known fields', () => {
+    expect(parse({ t: 'wear', area: 'gym', outfit: { ...outfit, evil: 1, top: { ...item(0), evil: 1 } } })).toEqual({ t: 'wear', area: 'gym', outfit })
   })
 
   test('looks keep only known fields', () => {

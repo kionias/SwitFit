@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Act, Area, Ball, SwimAct } from '../shared/motion'
-import type { Look, Player, ServerMsg } from '../shared/protocol'
+import type { Look, Outfit, Player, ServerMsg } from '../shared/protocol'
 import { type RoomState, connectRoom } from '../src/net'
 
 class FakeSocket {
@@ -245,4 +245,23 @@ test('closing leaves nothing running', () => {
   conn.close()
   expect(vi.getTimerCount()).toBe(0)
   expect(FakeSocket.all).toHaveLength(1)
+})
+
+test('someone training returns to the same room, clothes, and machine after a drop', () => {
+  const outfit: Outfit = { top: item, feet: item, band: item }
+  last().open()
+  welcome()
+  conn.send({ t: 'wear', area: 'gym', outfit })
+  last().get({ t: 'wear', id: 'me', area: 'gym', outfit })
+  expect(state.players.get('me')!.wear).toEqual({ gym: outfit })
+  const act: Act = { k: 'move', from: { x: 0, z: 0 }, to: { x: 1, z: 1 }, t0: 5, room: 'gym', use: 7 }
+  last().get({ t: 'went', id: 'me', area: 'gym', act: { ...act, use: undefined } })
+  last().get({ t: 'act', id: 'me', act })
+  for (let i = 0; i < 2; i++) {
+    last().end(1006)
+    vi.advanceTimersByTime(1000)
+    last().open()
+    welcome()
+    expect(last().sent.filter((m) => ['wear', 'go', 'use'].includes(m.t))).toEqual([{ t: 'wear', area: 'gym', outfit }, { t: 'go', area: 'gym' }, { t: 'use', n: 7 }])
+  }
 })

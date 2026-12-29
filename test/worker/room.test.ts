@@ -1,8 +1,8 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { type Ball, type SwimAct, sample } from '../../shared/motion'
-import { CAPACITY, type ClientMsg, type Look, type Player, type ServerMsg, newRoomCode } from '../../shared/protocol'
+import { type Area, type Ball, type MoveAct, SPOTS, type SwimAct, sample } from '../../shared/motion'
+import { CAPACITY, type ClientMsg, type Look, type Outfit, type Player, type ServerMsg, newRoomCode } from '../../shared/protocol'
 
 let room: string
 let friends: Friend[]
@@ -62,6 +62,12 @@ const joinMsg = (f: Friend, name = '민지'): ClientMsg => ({ t: 'join', name, l
 async function enter(code = room, clientId?: string) {
   const f = await arrive(code, clientId)
   f.send({ t: 'go', area: 'pool' })
+  await f.next('went', (m) => m.id === f.id)
+  return f
+}
+async function visit(area: Area) {
+  const f = await arrive()
+  f.send({ t: 'go', area })
   await f.next('went', (m) => m.id === f.id)
   return f
 }
@@ -265,6 +271,92 @@ describe('pool toys', () => {
     const a = await holder()
     await evictDurableObject(stub())
     expect((await enter()).ball).toEqual({ holder: a.id })
+  })
+})
+
+describe('the gym and the yoga room', () => {
+  const OUTFIT: Outfit = { top: { style: 1, color: '#112233' }, feet: { style: 2, color: '#445566' }, band: { style: 0, color: '#778899' } }
+  const using = async (f: Friend, n: number) => {
+    f.send({ t: 'use', n })
+    return (await f.next('act', (m) => m.id === f.id && m.act.k === 'move' && m.act.use === n)).act as MoveAct
+  }
+
+  test('friends and late joiners see who trains where', async () => {
+    const [a, b] = [await visit('gym'), await visit('gym')]
+    const act = await using(a, 12)
+    expect(act).toMatchObject({ room: 'gym', use: 12, to: SPOTS[12] })
+    expect((await b.next('act', (m) => m.id === a.id)).act).toEqual(act)
+    expect((await visit('gym')).players.find((p) => p.id === a.id)).toMatchObject({ area: 'gym', act })
+  })
+
+  test('a machine takes one person until that person leaves it', async () => {
+    const [a, b] = [await visit('gym'), await visit('gym')]
+    await using(a, 3)
+    b.send({ t: 'use', n: 3 })
+    expect((await b.next('error')).code).toBe('busy')
+    a.send({ t: 'move', to: { x: 0, z: 8 } })
+    await a.next('act', (m) => m.id === a.id && m.act.k === 'move' && m.act.use === undefined)
+    expect((await using(b, 3)).to).toEqual(SPOTS[3])
+  })
+
+  test('leaving the gym or the site frees the machine', async () => {
+    const [a, b, c] = [await visit('gym'), await visit('gym'), await visit('gym')]
+    await using(a, 1)
+    await using(b, 2)
+    a.send({ t: 'go', area: 'plaza' })
+    b.ws.close(1000)
+    await c.next('left')
+    await using(c, 1)
+    await using(c, 2)
+  })
+
+  test('friends do the same yoga pose on mats of their own, and keep the mat for the next pose', async () => {
+    const [a, b] = [await visit('yoga'), await visit('yoga')]
+    const [mine, other] = [await using(a, 7), await using(b, 7)]
+    expect(mine.to).not.toEqual(other.to)
+    expect((await using(a, 8)).to).toEqual(mine.to)
+  })
+
+  test('thirty people all find a mat', async () => {
+    const all = await Promise.all(Array.from({ length: CAPACITY }, () => visit('yoga')))
+    const mats = []
+    for (const f of all) mats.push(JSON.stringify((await using(f, 5)).to))
+    expect(new Set(mats).size).toBe(CAPACITY)
+  })
+
+  test('machines and poses only work in their rooms, and swimming does not', async () => {
+    const a = await arrive()
+    a.send({ t: 'use', n: 0 })
+    for (const area of ['gym-locker', 'pool'] as const) {
+      a.send({ t: 'go', area })
+      a.send({ t: 'use', n: 0 })
+    }
+    a.send({ t: 'go', area: 'gym' })
+    a.send({ t: 'swim', lane: 0, stroke: 'free' })
+    a.send({ t: 'gear', gear: 'fins', on: true })
+    await a.settled()
+    expect(a.all('error').map((m) => m.code)).toEqual(Array(5).fill('wrong-place'))
+  })
+
+  test('clothes for each room reach friends now and later, next to the swimming outfit', async () => {
+    const [a, b] = [await arrive(), await arrive()]
+    a.send({ t: 'wear', area: 'gym', outfit: OUTFIT })
+    expect(await b.next('wear')).toEqual({ t: 'wear', id: a.id, area: 'gym', outfit: OUTFIT })
+    const yoga = { ...OUTFIT, feet: { style: 0, color: '#abcdef' } }
+    a.send({ t: 'wear', area: 'yoga', outfit: yoga })
+    await a.settled()
+    expect((await arrive()).players.find((p) => p.id === a.id)).toMatchObject({ look: LOOK, wear: { gym: OUTFIT, yoga } })
+  })
+
+  test('the longest name with everything on survives the server sleeping', async () => {
+    const f = await connect()
+    f.send({ ...joinMsg(f), name: '🏊'.repeat(10) } as ClientMsg)
+    f.id = (await f.next('welcome')).id
+    for (const area of ['gym', 'yoga'] as const) f.send({ t: 'wear', area, outfit: OUTFIT })
+    f.send({ t: 'go', area: 'gym' })
+    await using(f, 29)
+    await evictDurableObject(stub())
+    expect((await arrive()).players.find((p) => p.id === f.id)).toMatchObject({ wear: { gym: OUTFIT, yoga: OUTFIT }, act: { use: 29 } })
   })
 })
 

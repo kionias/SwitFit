@@ -1,5 +1,5 @@
-import { type Act, type Ball, GEAR } from '../shared/motion'
-import type { ClientMsg, ErrorCode, Look, Player, ServerMsg } from '../shared/protocol'
+import { type Act, type Ball, GEAR, type HallArea } from '../shared/motion'
+import type { ClientMsg, ErrorCode, Look, Outfit, Player, ServerMsg } from '../shared/protocol'
 
 export type RoomState = {
   status: 'connecting' | 'open' | 'reconnecting' | 'full' | 'replaced'
@@ -37,6 +37,7 @@ export function connectRoom(opts: {
   let retry: ReturnType<typeof setTimeout> | undefined
   let resume: Player | null = null
   let look = opts.look
+  const wear = new Map<HallArea, Outfit>()
   let finished = false
   /** How many of the messages that restore my place are still without an answer. */
   let unanswered = 0
@@ -69,10 +70,12 @@ export function connectRoom(opts: {
         // Show the place I am returning to right away instead of flashing the plaza.
         set({ status: 'open', selfId: m.id, players: new Map(m.players.map((p) => [p.id, p.id === m.id && resume ? { ...p, area: resume.area } : p])), ball: m.ball, error: null })
         syncClock()
+        for (const [area, outfit] of wear) send({ t: 'wear', area, outfit })
         if (resume && resume.area !== 'plaza') send({ t: 'go', area: resume.area })
         for (const gear of GEAR) if (resume?.act[gear]) send({ t: 'gear', gear, on: true })
         if (resume?.act.k === 'swim') send({ t: 'swim', lane: resume.act.lane, stroke: resume.act.stroke })
-        unanswered = resume ? Number(resume.area !== 'plaza') + GEAR.filter((g) => resume!.act[g]).length + Number(resume.act.k === 'swim') : 0
+        if (resume?.act.k === 'move' && resume.act.use !== undefined) send({ t: 'use', n: resume.act.use })
+        unanswered = resume ? Number(resume.act.k === 'move' && resume.act.use !== undefined) + Number(resume.area !== 'plaza') + GEAR.filter((g) => resume!.act[g]).length + Number(resume.act.k === 'swim') : 0
         break
       case 'joined':
         set({ players: withPlayer(m.player) })
@@ -98,6 +101,11 @@ export function connectRoom(opts: {
       case 'look': {
         const p = state.players.get(m.id)
         if (p) set({ players: withPlayer({ ...p, look: m.look }) })
+        break
+      }
+      case 'wear': {
+        const p = state.players.get(m.id)
+        if (p) set({ players: withPlayer({ ...p, wear: { ...p.wear, [m.area]: m.outfit } }) })
         break
       }
       case 'ball':
@@ -179,6 +187,7 @@ export function connectRoom(opts: {
     connectedUntil: () => Math.min(now(), heard + offset + PING_MS + CHECK_MS),
     send(m: Exclude<ClientMsg, { t: 'join' } | { t: 'time' }>) {
       if (m.t === 'look') look = m.look
+      if (m.t === 'wear') wear.set(m.area, m.outfit)
       send(m)
     },
     /** Call when the device comes back online or the tab becomes visible. */

@@ -145,6 +145,7 @@ export function createSound() {
     /** The background for a place; the shower starts dry. */
     place(area: Area) {
       if (area === 'plaza') mix(0, 0.1)
+      else if (area.startsWith('gym') || area.startsWith('yoga')) mix(0, 0)
       else mix(area === 'pool' ? 1 : 0.12, 0)
     },
     shower(on: boolean) { mix(0.12, on ? 0.3 : 0) },

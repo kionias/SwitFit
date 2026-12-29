@@ -1,9 +1,12 @@
-import { type RefObject, useEffect, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useMemo, useState } from 'react'
 import {
-  BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, MeshStandardMaterial, type Object3D, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
+  type Bone, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, Matrix4, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Shape, Skeleton, type SkinnedMesh, Sphere, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector2, Vector3,
 } from 'three'
-import type { Look } from '../../shared/protocol'
+import type { HallArea } from '../../shared/motion'
+import type { Look, Outfit } from '../../shared/protocol'
+import type { Muscle } from '../exercises'
 import type { Street } from '../street'
+import { type Frame, HEAD_Y, type Joint, LIMB_SCALE, LIMBS, headAt, joint, pose } from './figure'
 import { box, canvasTexture, painted } from './kit'
 import { model, part } from './shapes'
 import { textured } from './texture'
@@ -17,10 +20,35 @@ const ball = new SphereGeometry(1, 24, 18)
 const PROFILE = [[0, -0.2], [0.09, -0.195], [0.142, -0.13], [0.15, -0.03], [0.137, 0.07], [0.125, 0.14], [0.085, 0.195], [0, 0.21]]
 const lathe = (points: number[][], grow = 0) => new LatheGeometry(points.map(([x, y]) => new Vector2(x && x + grow, y - (y < -0.19 ? grow : 0))), 26)
 const hoop = (r: number, y: number, hex = TRIM) => part(new TorusGeometry(r, 0.008, 6, 28), hex, { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })
+/** Rounds off a sleeve or trouser leg, so no skin shows when the limb swings far. */
+const rounded = (r: number) => part(ball, '#ffffff', { at: [0, -0.005, 0], size: r })
 const tube = (r: number, from: number, to: number) => model(
-  part(new CylinderGeometry(r, r * 1.02, to - from, 18, 1), '#ffffff', { at: [0, -(from + to) / 2, 0] }),
+  part(new CylinderGeometry(r, r * 1.02, to - from, 18, 8), '#ffffff', { at: [0, -(from + to) / 2, 0] }), rounded(r),
   hoop(r * 1.02, -to + 0.008),
 )
+/** Ties everything on a limb to its bones by height, so skin and clothes bend together at the elbow or knee. */
+function bendable(kind: keyof typeof LIMBS, g: BufferGeometry): BufferGeometry {
+  const { bend, zone, ankle } = LIMBS[kind]
+  const { position } = g.attributes
+  const bones: number[] = []
+  const weights: number[] = []
+  // How far down the limb each bone hands over to the next.
+  const steps = [[bend - 2 * zone, bend], [bend, bend + 2 * zone], [ankle - 0.02, ankle + 0.01]]
+  for (let i = 0; i < position.count; i++) {
+    const down = -position.getY(i)
+    const n = steps.findLastIndex(([from]) => down > from)
+    const k = n < 0 ? 0 : Math.min(1, (down - steps[n][0]) / (steps[n][1] - steps[n][0]))
+    bones.push(Math.max(0, n), n + 1, 0, 0)
+    weights.push(1 - k, k, 0, 0)
+  }
+  g.setAttribute('skinIndex', new Uint16BufferAttribute(bones, 4))
+  g.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4))
+  return g
+}
+const eachBendable = <K extends string>(kind: keyof typeof LIMBS, shapes: Record<K, BufferGeometry>) => {
+  for (const g of Object.values<BufferGeometry>(shapes)) bendable(kind, g)
+  return shapes
+}
 const sides = [-1, 1]
 const pipe = (points: [number, number, number][], radius: number, steps: number) =>
   new TubeGeometry(new CatmullRomCurve3(points.map((p) => new Vector3(...p))), steps, radius, 12)
@@ -73,8 +101,8 @@ const geo = {
   /** The front of the head, a hair larger, carrying the drawn face. */
   face: new SphereGeometry(1.006, 40, 30, Math.PI / 2 - 1, 2, Math.PI / 2 - 0.8, 1.6).scale(...HEAD),
   torso: model(part(lathe(PROFILE), SKIN), part(ball, SKIN, { at: [0, 0.165, 0], size: [0.115, 0.06, 0.09] })),
-  arm: model(part(new CapsuleGeometry(0.046, 0.2, 6, 14), SKIN, { at: [0, -0.11, 0] }), part(ball, SKIN, { at: [0, -0.265, 0.005], size: [0.05, 0.058, 0.04] })),
-  leg: model(part(new CapsuleGeometry(0.06, 0.2, 6, 14), SKIN, { at: [0, -0.13, 0] }), part(ball, SKIN, { at: [0, -0.29, 0.035], size: [0.057, 0.042, 0.092] })),
+  arm: model(part(new CapsuleGeometry(0.046, 0.2, 6, 14, 10), SKIN, { at: [0, -0.11, 0] }), part(ball, SKIN, { at: [0, -0.265, 0.005], size: [0.05, 0.058, 0.04] })),
+  leg: model(part(new CapsuleGeometry(0.06, 0.2, 6, 14, 10), SKIN, { at: [0, -0.13, 0] }), part(ball, SKIN, { at: [0, -0.29, 0.035], size: [0.057, 0.042, 0.092] })),
   /** A swimmer's front snorkel: up the middle of the face, over the forehead, and back over the head. */
   snorkel: model(
     part(pipe([[0, -0.085, 0.225], [0, -0.115, 0.27], [0, -0.07, 0.31], [0, 0.04, 0.318], [0, 0.15, 0.285], [0, 0.25, 0.2], [0, 0.32, 0.08], [0, 0.37, -0.08], [0, 0.41, -0.22]], 0.021, 48), '#ffffff'),
@@ -108,7 +136,7 @@ const hoodie = model(
   ...sides.map((s) => part(new CapsuleGeometry(0.0075, 0.09, 4, 8), '#ffffff', { at: [s * 0.04, 0.1, 0.152], turn: [0.32, 0, 0] })),
 )
 const sleeve = model(
-  part(new CapsuleGeometry(0.07, 0.13, 8, 18), '#ffffff', { at: [0, -0.1, 0] }),
+  part(new CapsuleGeometry(0.07, 0.13, 8, 18, 8), '#ffffff', { at: [0, -0.1, 0] }),
   part(new TorusGeometry(0.05, 0.017, 8, 20), '#d9d9d9', { at: [0, -0.205, 0], turn: [Math.PI / 2, 0, 0] }),
 )
 const STRIPE = '#5b6b7a'
@@ -117,17 +145,17 @@ const tops = {
   tee: model(...loose(), band(0.082, 0.193, 0.014, '#e0e0e0'), part(ball, '#ffffff', { at: [0, 0.0, 0.176], size: [0.05, 0.05, 0.012] })),
   stripes: model(...loose(), band(0.082, 0.193, 0.018, STRIPE), ...[[0.183, -0.14], [0.188, -0.06], [0.177, 0.02], [0.161, 0.095]].map(([r, y]) => band(r, y, 0.0085, STRIPE))),
 }
-const sleeves = {
+const sleeves = eachBendable('arm', {
   hoodie: sleeve,
-  tee: model(part(new CylinderGeometry(0.066, 0.084, 0.13, 18, 1), '#ffffff', { at: [0, -0.045, 0] }), band(0.082, -0.108, 0.008, '#e0e0e0')),
-  stripes: model(part(new CapsuleGeometry(0.066, 0.13, 8, 18), '#ffffff', { at: [0, -0.1, 0] }), ...[-0.05, -0.105, -0.16].map((y) => band(0.066, y, 0.0075, STRIPE))),
-}
+  tee: model(part(new CylinderGeometry(0.066, 0.084, 0.13, 18, 5), '#ffffff', { at: [0, -0.045, 0] }), rounded(0.066), band(0.082, -0.108, 0.008, '#e0e0e0')),
+  stripes: model(part(new CapsuleGeometry(0.066, 0.13, 8, 18, 8), '#ffffff', { at: [0, -0.1, 0] }), ...[-0.05, -0.105, -0.16].map((y) => band(0.066, y, 0.0075, STRIPE))),
+})
 const trousers = model(
-  part(new CylinderGeometry(0.083, 0.094, 0.27, 20, 1), '#ffffff', { at: [0, -0.12, 0] }),
+  part(new CylinderGeometry(0.083, 0.094, 0.27, 20, 10), '#ffffff', { at: [0, -0.12, 0] }), rounded(0.083),
   part(new TorusGeometry(0.089, 0.011, 8, 22), '#dcdcdc', { at: [0, -0.25, 0], turn: [Math.PI / 2, 0, 0] }),
 )
 const shorts = model(
-  part(new CylinderGeometry(0.084, 0.098, 0.16, 20, 1), '#ffffff', { at: [0, -0.065, 0] }),
+  part(new CylinderGeometry(0.084, 0.098, 0.16, 20, 6), '#ffffff', { at: [0, -0.065, 0] }), rounded(0.084),
   part(new TorusGeometry(0.095, 0.009, 8, 22), '#dcdcdc', { at: [0, -0.142, 0], turn: [Math.PI / 2, 0, 0] }),
 )
 const skirt = model(
@@ -139,8 +167,90 @@ const shoe = model(
   part(box(0.145, 0.03, 0.225, 0.014), '#4c5560', { at: [0, -0.33, 0.04] }),
   part(box(0.13, 0.014, 0.05, 0.006), '#ff7d6b', { at: [0, -0.262, 0.08], turn: [0.5, 0, 0] }),
 )
-const legs = { short: tube(0.071, 0.0, 0.1), knee: tube(0.07, 0.0, 0.2) }
-const arms = { short: tube(0.057, -0.03, 0.1), long: tube(0.055, -0.03, 0.225) }
+eachBendable('leg', { a: geo.leg, trousers, shorts, shoe })
+bendable('arm', geo.arm)
+const legs = eachBendable('leg', { short: tube(0.071, 0.0, 0.1), knee: tube(0.07, 0.0, 0.2), long: tube(0.069, 0.0, 0.25) })
+const arms = eachBendable('arm', { short: tube(0.057, -0.03, 0.1), long: tube(0.055, -0.03, 0.225) })
+
+const sole = (y: number, h: number, hex: string) => part(new CylinderGeometry(1, 0.96, h, 28), hex, { at: [0, y, 0.04], size: [0.071, 1, 0.118] })
+const upper = (size: [number, number, number]) => part(ball, '#ffffff', { at: [0, -0.292, 0.04], size })
+/** By `Outfit.feet.style`: running shoes, high tops, and flat training shoes; ankle socks, knee socks, and grip socks with toes. */
+const footwear: Record<HallArea, BufferGeometry[]> = {
+  gym: [
+    model(upper([0.07, 0.052, 0.112]), sole(-0.33, 0.036, '#f2f2f2'), part(new CylinderGeometry(1, 0.96, 0.012, 28), '#8a8f96', { at: [0, -0.345, 0.04], size: [0.0725, 1, 0.12] }),
+      ...sides.map((s) => part(box(0.008, 0.016, 0.1, 0.003), '#5d646c', { at: [s * 0.069, -0.292, 0.04], turn: [0.35, 0, 0] })),
+      ...[0.06, 0.085].map((z) => part(box(0.075, 0.009, 0.012, 0.004), '#5d646c', { at: [0, -0.258 - (z - 0.06) * 0.6, z], turn: [0.4, 0, 0] }))),
+    model(upper([0.071, 0.056, 0.11]), part(new CylinderGeometry(0.074, 0.076, 0.075, 20, 2), '#ffffff', { at: [0, -0.242, 0] }), hoop(0.075, -0.206, '#c2c8ce'), sole(-0.33, 0.028, '#dfe3e6'),
+      part(ball, '#dfe3e6', { at: [0, -0.302, 0.118], size: [0.05, 0.03, 0.04] }),
+      ...[-0.232, -0.25].map((y) => part(box(0.06, 0.009, 0.012, 0.004), '#5d646c', { at: [0, y, 0.077] }))),
+    model(upper([0.072, 0.046, 0.108]), sole(-0.328, 0.022, '#4c5560'), part(box(0.15, 0.016, 0.05, 0.007), '#7d858d', { at: [0, -0.258, 0.055], turn: [0.35, 0, 0] })),
+  ],
+  yoga: [
+    model(part(ball, '#ffffff', { at: [0, -0.29, 0.035], size: [0.063, 0.047, 0.098] }), part(new CylinderGeometry(0.063, 0.063, 0.03, 18), '#ffffff', { at: [0, -0.258, 0] }), hoop(0.064, -0.244)),
+    model(part(ball, '#ffffff', { at: [0, -0.29, 0.035], size: [0.063, 0.047, 0.098] }), part(new CylinderGeometry(0.0745, 0.073, 0.12, 18, 5), '#ffffff', { at: [0, -0.21, 0] }), hoop(0.075, -0.152), hoop(0.075, -0.172, '#f2f2f2')),
+    model(part(ball, '#ffffff', { at: [0, -0.29, 0.025], size: [0.063, 0.047, 0.088] }), part(new CylinderGeometry(0.063, 0.063, 0.03, 18), '#ffffff', { at: [0, -0.258, 0] }), hoop(0.064, -0.244),
+      ...[-2, -1, 0, 1, 2].map((i) => part(ball, '#ffffff', { at: [i * 0.0225, -0.305, 0.112 - Math.abs(i) * 0.008], size: [0.0125, 0.02, 0.024] })),
+      ...[-0.02, 0.02, 0.06].flatMap((z) => sides.map((s) => part(ball, TRIM, { at: [s * 0.025, -0.334, z], size: 0.009 })))),
+  ],
+}
+for (const shapes of Object.values(footwear)) for (const g of shapes) bendable('leg', g)
+
+/** Round the head over the hair: a thin sports band, a wide soft band, and one with a bow. */
+const loopOf = (thick: number, tall: number) => {
+  const g = new TorusGeometry(1, 1, 12, 48)
+  const p = g.attributes.position
+  // A torus of radius one, squashed into a band: [distance from the head, height].
+  for (let i = 0; i < p.count; i++) {
+    const a = Math.floor(i / 49) * ((Math.PI * 2) / 12)
+    const round = (i % 49) * ((Math.PI * 2) / 48)
+    const r = 1 + Math.cos(a) * thick
+    p.setXYZ(i, Math.sin(round) * 0.272 * r, Math.sin(a) * tall, Math.cos(round) * 0.262 * r - 0.01)
+  }
+  g.computeVertexNormals()
+  return part(g, '#ffffff')
+}
+const bow = [
+  ...sides.map((s) => part(ball, '#ffffff', { at: [s * 0.055, 0.045, 0.257], size: [0.055, 0.035, 0.02], turn: [0, s * 0.2, s * 0.35] })),
+  part(ball, TRIM, { at: [0, 0.03, 0.267], size: [0.02, 0.022, 0.018] }),
+]
+const bands = [model(loopOf(0.035, 0.016)), model(loopOf(0.04, 0.04)), model(loopOf(0.035, 0.02), ...bow)]
+
+/** By `Outfit.top.style`. */
+type Active = { top: 'fitted' | 'tee' | 'hoodie' | 'full'; leg: 'shorts' | 'trousers' | 'long' }
+const ACTIVE: Record<HallArea, Active[]> = {
+  gym: [{ top: 'fitted', leg: 'shorts' }, { top: 'tee', leg: 'shorts' }, { top: 'hoodie', leg: 'long' }],
+  yoga: [{ top: 'fitted', leg: 'long' }, { top: 'tee', leg: 'trousers' }, { top: 'full', leg: 'long' }],
+}
+/** Shorts or leggings from the waist down, just outside a fitted top. */
+const waist = model(part(lathe([...PROFILE.slice(0, 4), [0.146, 0.0]], 0.011), '#ffffff'), hoop(0.158, 0))
+const BOTTOM: Record<HallArea, string> = { gym: '#39434f', yoga: '#6b6480' }
+
+/** Glowing patches over each muscle, on the trunk or on the bone that carries them. */
+const patch = (x: number, y: number, z: number, w: number, h: number, d: number) => part(ball, '#ffffff', { at: [x, y, z], size: [w, h, d] })
+const both = (x: number, y: number, z: number, w: number, h: number, d: number) => model(...sides.map((s) => patch(s * x, y, z, w, h, d)))
+const GLOW: Record<Muscle, { on: 'trunk' | 'armTop' | 'armLow' | 'legTop' | 'legLow'; shape: BufferGeometry }> = {
+  chest: { on: 'trunk', shape: both(0.056, 0.068, 0.12, 0.052, 0.042, 0.034) },
+  abs: { on: 'trunk', shape: model(...[-0.12, -0.065, -0.01].flatMap((y) => sides.map((s) => patch(s * 0.032, y, 0.152, 0.027, 0.023, 0.022)))) },
+  obliques: { on: 'trunk', shape: both(0.132, -0.055, 0.05, 0.028, 0.07, 0.05) },
+  lats: { on: 'trunk', shape: both(0.078, 0.015, -0.115, 0.055, 0.085, 0.036) },
+  traps: { on: 'trunk', shape: model(patch(0, 0.11, -0.115, 0.045, 0.075, 0.03), ...sides.map((s) => patch(s * 0.07, 0.17, -0.04, 0.05, 0.028, 0.04))) },
+  lowerBack: { on: 'trunk', shape: both(0.032, -0.085, -0.146, 0.026, 0.075, 0.026) },
+  glutes: { on: 'trunk', shape: both(0.068, -0.165, -0.115, 0.062, 0.055, 0.05) },
+  shoulders: { on: 'armTop', shape: patch(0, 0.0, 0, 0.068, 0.06, 0.068) },
+  biceps: { on: 'armTop', shape: patch(0, -0.075, 0.042, 0.034, 0.046, 0.026) },
+  triceps: { on: 'armTop', shape: patch(0, -0.075, -0.042, 0.036, 0.052, 0.026) },
+  forearms: { on: 'armLow', shape: patch(0, -0.015, 0, 0.052, 0.05, 0.052) },
+  quads: { on: 'legTop', shape: patch(0, -0.075, 0.055, 0.052, 0.072, 0.032) },
+  hams: { on: 'legTop', shape: patch(0, -0.075, -0.055, 0.05, 0.07, 0.032) },
+  calves: { on: 'legLow', shape: patch(0, -0.015, -0.05, 0.042, 0.05, 0.03) },
+}
+/** Mine are seen through clothes and body, so a muscle on the far side still shows; `Gym` makes them pulse. */
+export const glowing = new MeshBasicMaterial({ color: '#ff3a1f', transparent: true, opacity: 0.6, depthTest: false, depthWrite: false })
+/** A friend's show through their clothes, but not through whatever stands in front of them. */
+export const glowingFar = new MeshBasicMaterial({ color: '#ff3a1f', transparent: true, opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetUnits: -6000 })
+type GlowProps = { muscles?: readonly Muscle[]; mine?: boolean }
+const Glow = ({ muscles, mine, on }: GlowProps & { on: string }) =>
+  muscles?.filter((m) => GLOW[m].on === on).map((m) => <mesh key={m} geometry={GLOW[m].shape} material={mine ? glowing : glowingFar} renderOrder={5} />)
 type Cut = { body: keyof typeof garment; leg?: keyof typeof legs; arm?: keyof typeof arms }
 
 const SUITS: Record<Look['gender'], Cut[]> = {
@@ -364,49 +474,126 @@ const mat = {
 }
 
 export type Part = 'armL' | 'armR' | 'legL' | 'legR' | 'head' | 'board' | 'finL' | 'finR' | 'snorkel' | 'hairFoam' | 'bodyFoam'
-export type Parts = Partial<Record<Part, Object3D | null>>
+type Side = 'L' | 'R'
+/** `joints` holds the elbow or knee of each limb; bend them with `flex`. */
+export type Parts = Partial<Record<Part, Object3D | null>> & { joints?: Partial<Record<`${'arm' | 'leg'}${Side}`, Joint>> }
 
-type ClothProps = { shape: BufferGeometry; color: string; roughness?: number }
-const Cloth = ({ shape, color, roughness = 0.5 }: ClothProps) => (
-  <mesh geometry={shape} castShadow><meshStandardMaterial vertexColors color={color} roughness={roughness} /></mesh>
+const STILL = new Matrix4()
+/** Holds a limb however it bends, so those out of sight are not drawn. */
+const LIMB_BOUNDS = new Sphere(new Vector3(), 0.5)
+/** `bones` makes a mesh bend with its limb; the skin alone then casts the shadow, which clothes would only repeat. */
+type MeshProps = { shape: BufferGeometry; material?: MeshStandardMaterial; bones?: Skeleton; children?: ReactNode }
+const Shaped = ({ shape, material, bones, children }: MeshProps) => bones
+  ? <skinnedMesh geometry={shape} material={material} castShadow={material === mat.skin} boundingSphere={LIMB_BOUNDS} ref={(m: SkinnedMesh | null) => { m?.bind(bones, STILL) }}>{children}</skinnedMesh>
+  : <mesh geometry={shape} material={material} castShadow>{children}</mesh>
+
+type ClothProps = { shape: BufferGeometry; color: string; roughness?: number; bones?: Skeleton }
+const Cloth = ({ shape, color, roughness = 0.5, bones }: ClothProps) => (
+  <Shaped shape={shape} bones={bones}><meshStandardMaterial vertexColors color={color} roughness={roughness} /></Shaped>
 )
-const Fabric = ({ shape, color, weave = 'knit' }: ClothProps & { weave?: 'knit' | 'cord' }) => {
+const Fabric = ({ shape, color, weave = 'knit', bones }: ClothProps & { weave?: 'knit' | 'cord' }) => {
   const [material] = useState(() => textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), weave, weave === 'knit' ? 36 : 30))
   useEffect(() => () => material.dispose(), [material])
   material.color.set(color)
-  return <mesh geometry={shape} material={material} castShadow />
+  return <Shaped shape={shape} material={material} bones={bones} />
 }
 
-type AvatarProps = { look: Look; parts: RefObject<Parts> } & ({ outfit: 'swim' | 'shower'; street?: undefined } | { outfit: 'street'; street: Street })
+/** Puts the head, arms, and legs of an avatar into a frame; the owner leans and places the body. */
+export function strike(parts: Parts, f: Frame) {
+  const { y, z } = headAt(f)
+  parts.head!.position.set(0, y, z)
+  parts.head!.rotation.set(f[2], f[3], 0)
+  LIMB_NAMES.forEach((name, i) => pose(parts[name]!, parts.joints![name]!, f, 4 + i * 5))
+}
+export const LIMB_NAMES = ['armL', 'armR', 'legL', 'legR'] as const
+type LimbName = `${'arm' | 'leg'}${Side}`
+type LimbProps = { name: LimbName; parts: RefObject<Parts>; /** Longer and stronger, for training. */
+  long?: boolean; clothes: (bones: Skeleton) => ReactNode; foot?: ReactNode } & GlowProps
+/** An arm or leg with its elbow or knee; `foot` moves with the ankle. */
+function Limb({ name, parts, long = false, clothes, muscles, mine, foot }: LimbProps) {
+  const kind = name.startsWith('arm') ? 'arm' : 'leg'
+  const { x, y } = LIMBS[kind]
+  const { j, bones } = useMemo(() => {
+    const j = joint(kind, long)
+    const drawn = joint(kind)
+    const chain: Bone[] = [j.root, j.mid, j.low, j.end]
+    // Clothes and skin are drawn at the short length; longer bones then stretch them.
+    let down = 0
+    return { j, bones: new Skeleton(chain, [drawn.root, drawn.mid, drawn.low, drawn.end].map((b) => new Matrix4().makeTranslation(0, -(down += b.position.y), 0))) }
+  }, [kind, long])
+  useEffect(() => () => bones.dispose(), [bones])
+  return (
+    <group ref={(o) => {
+      parts.current[name] = o
+      parts.current.joints = { ...parts.current.joints, [name]: j }
+    }} position={[name.endsWith('L') ? x : -x, y, 0]} scale={long ? LIMB_SCALE : 1}>
+      <Shaped shape={kind === 'arm' ? geo.arm : geo.leg} material={mat.skin} bones={bones} />
+      {clothes(bones)}
+      <primitive object={j.root}>
+        <Glow muscles={muscles} mine={mine} on={`${kind}Top`} />
+        <primitive object={j.mid}><primitive object={j.low}>
+          <Glow muscles={muscles} mine={mine} on={`${kind}Low`} />
+          <primitive object={j.end}>{foot}</primitive>
+        </primitive></primitive>
+      </primitive>
+    </group>
+  )
+}
+
+type AvatarProps = { look: Look; parts: RefObject<Parts> } & GlowProps & (
+  | { outfit: 'swim' | 'shower'; street?: undefined; active?: undefined }
+  | { outfit: 'street'; street: Street; active?: undefined }
+  | { outfit: HallArea; active: Outfit; street?: undefined })
 
 /** A friend standing at the origin with feet at -0.5; `parts` lets the owner move the limbs. */
-export function Avatar({ look, outfit, parts, street }: AvatarProps) {
+export function Avatar({ look, outfit, parts, street, active, muscles, mine }: AvatarProps) {
   const suit = SUITS[look.gender][look.suit.style]
   const set = (key: Part) => (o: Object3D | null) => { parts.current[key] = o }
-  const limb = (key: 'armL' | 'armR' | 'legL' | 'legR') => {
-    const arm = key.startsWith('arm')
-    const side = key.endsWith('L') ? 1 : -1
-    const tubeOf = arm ? suit.arm && arms[suit.arm] : suit.leg && legs[suit.leg]
+  const wear = active && { ...ACTIVE[outfit][active.top.style], bottom: BOTTOM[outfit], shoe: footwear[outfit][active.feet.style] }
+  const sleeveOf = (bones: Skeleton) => {
+    if (street) return <Fabric bones={bones} shape={sleeves[street.top]} color={street.topColor} />
+    if (!wear) return suit.arm && <Cloth bones={bones} shape={arms[suit.arm]} color={look.suit.color} />
+    if (wear.top === 'fitted') return null
+    return wear.top === 'full' ? <Cloth bones={bones} shape={arms.long} color={active.top.color} /> : <Fabric bones={bones} shape={sleeves[wear.top]} color={active.top.color} />
+  }
+  const legOf = (bones: Skeleton) => {
+    if (street) {
+      return (
+        <>
+          {street.bottom !== 'skirt' && <Fabric bones={bones} weave="cord" shape={street.bottom === 'shorts' ? shorts : trousers} color={street.bottomColor} />}
+          <Shaped bones={bones} shape={shoe} material={painted} />
+        </>
+      )
+    }
+    if (!wear) return suit.leg && <Cloth bones={bones} shape={legs[suit.leg]} color={look.suit.color} />
     return (
-      <mesh key={key} ref={set(key)} geometry={arm ? geo.arm : geo.leg} material={mat.skin} castShadow
-        position={[side * (arm ? 0.142 : 0.075), arm ? 0.14 : -0.15, 0]}>
-        {!street ? tubeOf && <Cloth shape={tubeOf} color={look.suit.color} /> : arm ? <Fabric shape={sleeves[street.top]} color={street.topColor} /> : (
-          <>{street.bottom !== 'skirt' && <Fabric weave="cord" shape={street.bottom === 'shorts' ? shorts : trousers} color={street.bottomColor} />}<mesh geometry={shoe} material={painted} castShadow /></>
-        )}
-        {!arm && outfit === 'swim' && (
-          <group ref={set(side > 0 ? 'finL' : 'finR')} position-y={-0.285} visible={false}><Fin look={look} /></group>
-        )}
-      </mesh>
+      <>
+        {wear.leg === 'long' ? <Cloth bones={bones} shape={legs.long} color={wear.bottom} roughness={0.7} /> : <Fabric bones={bones} shape={wear.leg === 'shorts' ? shorts : trousers} color={wear.bottom} />}
+        {outfit === 'yoga' ? <Fabric bones={bones} shape={wear.shoe} color={active.feet.color} /> : <Cloth bones={bones} shape={wear.shoe} color={active.feet.color} roughness={0.6} />}
+      </>
+    )
+  }
+  const limb = (name: LimbName) => {
+    const arm = name.startsWith('arm')
+    return (
+      <Limb key={name} name={name} parts={parts} long={!!active} clothes={arm ? sleeveOf : legOf} muscles={muscles} mine={mine}
+        foot={!arm && outfit === 'swim' && <group ref={set(name === 'legL' ? 'finL' : 'finR')} position-y={LIMBS.leg.ankle - 0.285} visible={false}><Fin look={look} /></group>} />
     )
   }
   const decor = capDecor[look.cap.style]
   return (
     <>
-      <mesh geometry={geo.torso} material={mat.skin} castShadow />
+      <mesh geometry={geo.torso} material={mat.skin} castShadow={!wear} />
       {street ? <><Fabric shape={tops[street.top]} color={street.topColor} /><Fabric weave="cord" shape={street.bottom === 'skirt' ? skirt : garment.lower} color={street.bottomColor} /></>
-        : <Cloth shape={garment[suit.body]} color={look.suit.color} />}
-      {limb('armL')}{limb('armR')}{limb('legL')}{limb('legR')}
-      <group position-y={0.44} scale={1.24} ref={set('head')}>
+        : !wear ? <Cloth shape={garment[suit.body]} color={look.suit.color} /> : (
+          <>
+            {wear.top === 'fitted' || wear.top === 'full' ? <Cloth shape={garment[wear.top === 'full' ? 'full' : 'suit']} color={active.top.color} roughness={0.7} /> : <Fabric shape={tops[wear.top]} color={active.top.color} />}
+            <mesh geometry={waist}><meshStandardMaterial vertexColors color={wear.bottom} roughness={0.8} /></mesh>
+          </>
+        )}
+      <Glow muscles={muscles} mine={mine} on="trunk" />
+      {LIMB_NAMES.map(limb)}
+      <group position-y={active ? HEAD_Y : 0.44} scale={active ? 1 : 1.24} ref={set('head')}>
         <mesh geometry={geo.head} material={mat.skin} castShadow />
         <mesh geometry={geo.face} material={face[look.gender]} />
         {outfit === 'swim' ? (
@@ -420,6 +607,7 @@ export function Avatar({ look, outfit, parts, street }: AvatarProps) {
             <group ref={set('snorkel')} visible={false}><Cloth shape={geo.snorkel} color={look.goggles.color} roughness={0.35} /></group>
           </>
         ) : <mesh geometry={hair[look.gender]} material={mat.hair} castShadow />}
+        {active && <group position-y={0.075} rotation-x={-0.16}><Fabric shape={bands[active.band.style]} color={active.band.color} /></group>}
         {outfit === 'shower' && <mesh ref={set('hairFoam')} geometry={foam.hair} material={mat.foam} visible={false} />}
       </group>
       {outfit === 'shower' && <mesh ref={set('bodyFoam')} geometry={foam.body} material={mat.foam} visible={false} />}

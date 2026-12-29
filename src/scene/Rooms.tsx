@@ -1,9 +1,11 @@
 import { useFrame } from '@react-three/fiber'
 import { type RefObject, useLayoutEffect, useRef } from 'react'
 import { BackSide, CylinderGeometry, type Group, type InstancedMesh, MeshStandardMaterial, Object3D, RepeatWrapping, SphereGeometry, TorusGeometry } from 'three'
-import type { Look } from '../../shared/protocol'
+import type { HallArea } from '../../shared/motion'
+import type { Look, Outfit } from '../../shared/protocol'
 import { type Wash, washAt } from '../shower'
 import { Avatar, Fin, type Parts } from './Avatar'
+import { STAND_Y } from './figure'
 import { Bench, DECK_Y, box, calm, canvasTexture, chrome, painted, plant, once } from './kit'
 import { model, part } from './shapes'
 import { textured } from './texture'
@@ -12,21 +14,21 @@ const HALF = 4.4
 const HIGH = 3.4
 
 /** Walls are drawn from the inside only, so the camera can circle freely. */
-function Room({ wall, floor }: { wall: MeshStandardMaterial; floor: MeshStandardMaterial }) {
+export function Room({ wall, floor, halfWidth = HALF, halfDepth = HALF, high = HIGH }: { wall: MeshStandardMaterial; floor: MeshStandardMaterial; halfWidth?: number; halfDepth?: number; high?: number }) {
   return (
     <>
-      <mesh position-y={DECK_Y + HIGH / 2} material={wall}><boxGeometry args={[HALF * 2, HIGH, HALF * 2]} /></mesh>
-      <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y + 0.003} material={floor} receiveShadow><planeGeometry args={[HALF * 2, HALF * 2]} /></mesh>
-      {[0, 1, 2, 3].map((i) => (
+      <mesh position-y={DECK_Y + high / 2} material={wall}><boxGeometry args={[halfWidth * 2, high, halfDepth * 2]} /></mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y + 0.003} material={floor} receiveShadow><planeGeometry args={[halfWidth * 2, halfDepth * 2]} /></mesh>
+      {[[halfWidth, halfDepth], [halfDepth, halfWidth], [halfWidth, halfDepth], [halfDepth, halfWidth]].map(([along, away], i) => (
         <group key={i} rotation-y={(i * Math.PI) / 2}>
-          <mesh position={[0, DECK_Y + 0.09, -HALF + 0.03]}><boxGeometry args={[HALF * 2, 0.18, 0.06]} /><meshStandardMaterial color="#ffffff" roughness={0.6} /></mesh>
+          <mesh position={[0, DECK_Y + 0.09, -away + 0.03]}><boxGeometry args={[along * 2, 0.18, 0.06]} /><meshStandardMaterial color="#ffffff" roughness={0.6} /></mesh>
         </group>
       ))}
     </>
   )
 }
 
-const tiled = (repeat: number, tones: string[], gap: string) => {
+export const tiled = (repeat: number, tones: string[], gap: string) => {
   const map = canvasTexture(256, 256, (g) => {
     g.fillStyle = gap
     g.fillRect(0, 0, 256, 256)
@@ -65,23 +67,30 @@ const lockerOnce = once(() => ({
   row: lockers(),
   rug: textured(new MeshStandardMaterial({ color: '#5fa9a8', roughness: 1 }), 'felt', 9),
   wall: new MeshStandardMaterial({ color: '#ffeeda', emissive: '#5a4836', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }),
+  /** The same room in the colours of the gym and the yoga room. */
+  halls: {
+    gym: { wall: new MeshStandardMaterial({ color: '#ffe0d2', emissive: '#5a3c30', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }), rug: textured(new MeshStandardMaterial({ color: '#e0785c', roughness: 1 }), 'felt', 9) },
+    yoga: { wall: new MeshStandardMaterial({ color: '#ece6fb', emissive: '#45405a', emissiveIntensity: 0.35, roughness: 0.9, side: BackSide }), rug: textured(new MeshStandardMaterial({ color: '#9a8bd0', roughness: 1 }), 'felt', 9) },
+  },
   floor: textured(new MeshStandardMaterial({ map: tiled(3, ['#d9b489', '#d2ab7e', '#dfbd95', '#cda476'], '#b98f63'), roughness: 0.6 }), 'plaster', 5),
 }))
 
-export function Locker({ look }: { look: Look }) {
+/** With `hall` it is the locker room of the gym or yoga room, and I am trying on `outfit`. */
+export function Locker({ look, hall, outfit }: { look: Look; hall?: HallArea; outfit?: Outfit }) {
   const shapes = lockerOnce()
+  const { wall, rug } = hall ? shapes.halls[hall] : shapes
   const parts = useRef<Parts>({})
   const body = useRef<Group>(null)
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
     const { armL, armR } = parts.current
-    body.current!.position.y = DECK_Y + 0.53 + (calm ? 0 : Math.sin(t * 2) * 0.008)
+    body.current!.position.y = DECK_Y + (hall ? STAND_Y + 0.03 : 0.53) + (calm ? 0 : Math.sin(t * 2) * 0.008)
     armL!.rotation.z = 0.2 + (calm ? 0 : Math.sin(t * 2) * 0.03)
     armR!.rotation.z = -armL!.rotation.z
   })
   return (
     <>
-      <Room wall={shapes.wall} floor={shapes.floor} />
+      <Room wall={wall} floor={shapes.floor} />
       <mesh geometry={shapes.row} material={painted} position={[0, DECK_Y, -HALF + 0.3]} castShadow receiveShadow />
       <mesh geometry={shapes.row} material={painted} position={[-HALF + 0.3, DECK_Y, 0]} rotation-y={Math.PI / 2} castShadow receiveShadow />
       <mesh geometry={towels} material={painted} position={[0, DECK_Y, HALF]} rotation-y={Math.PI} castShadow />
@@ -90,10 +99,10 @@ export function Locker({ look }: { look: Look }) {
       <Bench position={[-1.9, DECK_Y, -2.7]} turn={-Math.PI / 2} />
       <Bench position={[1.9, DECK_Y, -2.7]} turn={-Math.PI / 2} />
       <mesh geometry={plant} material={painted} position={[3.7, DECK_Y, -3.6]} castShadow />
-      <mesh position-y={DECK_Y + 0.02} receiveShadow><cylinderGeometry args={[0.95, 1, 0.05, 48]} /><primitive object={shapes.rug} attach="material" /></mesh>
+      <mesh position-y={DECK_Y + 0.02} receiveShadow><cylinderGeometry args={[0.95, 1, 0.05, 48]} /><primitive object={rug} attach="material" /></mesh>
       {/* My fins, standing on their tips to show the top. */}
-      {[-0.62, -0.36].map((x) => <group key={x} position={[x, DECK_Y + 0.56, 0.12]} rotation={[Math.PI / 2 - 0.12, 0, 0]} scale={1.35}><Fin look={look} /></group>)}
-      <group ref={body}><Avatar look={look} outfit="swim" parts={parts} /></group>
+      {!hall && [-0.62, -0.36].map((x) => <group key={x} position={[x, DECK_Y + 0.56, 0.12]} rotation={[Math.PI / 2 - 0.12, 0, 0]} scale={1.35}><Fin look={look} /></group>)}
+      <group ref={body}>{hall && outfit ? <Avatar look={look} outfit={hall} active={outfit} parts={parts} /> : <Avatar look={look} outfit="swim" parts={parts} />}</group>
     </>
   )
 }

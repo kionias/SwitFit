@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react'
-import type { Area, Gear, Stroke } from '../shared/motion'
+import { type Area, type Gear, type HallArea, type Stroke, isHall } from '../shared/motion'
 import { CAPACITY, type Player, SAYINGS } from '../shared/protocol'
+import { EXERCISES, MUSCLES } from './exercises'
 import type { RoomState } from './net'
 import { type DayRecord, type createRecorder, pacePer100, totalMeters } from './records'
 import { STROKE_NAMES } from './staff'
 import type { createSound } from './sound'
+import { YOGA } from './yoga'
 
 const STROKES: [Stroke, string][] = Object.entries(STROKE_NAMES) as [Stroke, string][]
 
 const GEAR_NAMES: [Gear, string][] = [['board', '킥판'], ['fins', '오리발'], ['snorkel', '스노쿨']]
 
 const whereIs = (p: Player) =>
-  p.act.k === 'swim' ? '수영 중' : { plaza: '광장', locker: '탈의실', shower: '샤워장', pool: '쉬는 중' }[p.area]
+  p.act.k === 'swim' ? '수영 중' : {
+    plaza: '광장', locker: '탈의실', shower: '샤워장', pool: '쉬는 중', 'gym-locker': '헬스장 탈의실', 'yoga-locker': '요가원 탈의실',
+    gym: p.act.use === undefined ? '헬스장' : `${EXERCISES[p.act.use].name} 중`, yoga: p.act.use === undefined ? '요가원' : `${YOGA[p.act.use].name} 중`,
+  }[p.area]
+
+const muscleNames = (n: number) => EXERCISES[n].muscles.map((m) => MUSCLES[m]).join(', ')
 
 const clock = (ms: number) => {
   const s = Math.floor(ms / 1000)
@@ -19,7 +26,7 @@ const clock = (ms: number) => {
 }
 const meters = (m: number) => `${Math.floor(m).toLocaleString()}m`
 
-type Panel = 'friends' | 'say' | 'records' | 'invite' | null
+type Panel = 'friends' | 'say' | 'records' | 'invite' | 'list' | null
 type Props = {
   state: RoomState | null
   me?: Player
@@ -27,6 +34,9 @@ type Props = {
   holding: boolean
   /** The coach's order and how much of it I have done. */
   coach: string
+  /** The machine or pose the coach asks for. */
+  goal: number
+  onUse: (n: number) => void
   stroke: Stroke
   notice: string
   recorder: ReturnType<typeof createRecorder>
@@ -44,16 +54,20 @@ type Props = {
   onWith: (id: string) => void
 }
 
-export function Hud({ state, me, area, holding, coach, stroke, notice, recorder, sound, picked, onPicked, say, onStroke, onRest, onGear, onDive, onBall, onGo, onSay, onWith }: Props) {
+export function Hud({ state, me, area, holding, coach, goal, onUse, stroke, notice, recorder, sound, picked, onPicked, say, onStroke, onRest, onGear, onDive, onBall, onGo, onSay, onWith }: Props) {
   const [panel, setPanel] = useState<Panel>(null)
   const [muted, setMuted] = useState(sound.muted)
   // Face up, a front snorkel would only fill with water; it comes back with the next stroke.
   const faceUp = (me?.act.k === 'swim' ? me.act.stroke : stroke) === 'back'
   const friends = [...(state?.players.values() ?? [])].filter((p) => p.id !== me?.id)
   const pickedFriend = friends.find((p) => p.id === picked)
+  const hall: HallArea | null = isHall(area) ? area : null
+  const using = hall && me?.act.k === 'move' ? me.act.use : undefined
+  const busy = new Set(area === 'gym' ? friends.flatMap((p) => (p.area === 'gym' && p.act.k === 'move' && p.act.use !== undefined ? [p.act.use] : [])) : [])
   const toggle = (p: Panel) => { onPicked(null); setPanel(panel === p ? null : p) }
 
   useEffect(() => { if (picked) setPanel(null) }, [picked])
+  useEffect(() => setPanel(null), [area])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setPanel(null); onPicked(null) } }
     addEventListener('keydown', onKey)
@@ -91,7 +105,7 @@ export function Hud({ state, me, area, holding, coach, stroke, notice, recorder,
     <div className="hud">
       <header>
         <button aria-expanded={panel === 'friends'} onClick={() => toggle('friends')}>친구 {state?.players.size ?? 0}/{CAPACITY}</button>
-        {area === 'pool' && <button onClick={() => onGo('plaza')}>광장</button>}
+        {(area === 'pool' || hall) && <button onClick={() => onGo('plaza')}>광장</button>}
         <span className="grow" />
         <button aria-label="소리" aria-pressed={!muted} onClick={() => { sound.setMuted(!muted); setMuted(!muted) }}>{muted ? '소리 끔' : '소리 켬'}</button>
         <button className="accent" onClick={invite}>초대</button>
@@ -120,6 +134,18 @@ export function Hud({ state, me, area, holding, coach, stroke, notice, recorder,
           {SAYINGS.map((s, i) => <button key={s} onClick={() => { onSay(i); setPanel(null) }}>{s}</button>)}
         </section>
       )}
+      {panel === 'list' && hall && (
+        <section className="panel" aria-label={hall === 'gym' ? '운동기구 목록' : '요가 자세 목록'}>
+          <ul className="lessons">
+            {(hall === 'gym' ? EXERCISES : YOGA).map((e, n) => (
+              <li key={e.name}><button aria-pressed={using === n} disabled={busy.has(n)} onClick={() => { onUse(n); setPanel(null) }}>
+                <span>{e.name}{n === goal && <em>목표</em>}</span>
+                <small>{busy.has(n) ? '친구가 쓰는 중' : hall === 'gym' ? muscleNames(n) : YOGA[n].effect}</small>
+              </button></li>
+            ))}
+          </ul>
+        </section>
+      )}
       {panel === 'records' && (
         <section className="panel" aria-label="수영 기록">
           {recorder.records.length === 0 ? <p>아직 기록이 없어요. 레인을 눌러 헤엄쳐 보세요.</p> : (
@@ -133,14 +159,30 @@ export function Hud({ state, me, area, holding, coach, stroke, notice, recorder,
 
       {area === 'plaza' && (
         <footer>
-          <p className="hint">바닥을 누르면 걸어요. 화살표가 있는 수영장으로 들어가 보세요.</p>
+          <p className="hint">바닥을 누르면 걸어요. 화살표가 있는 건물로 들어가 보세요.</p>
           <div className="bar">
-            <button className="accent" disabled={!me} onClick={() => onGo('locker')}>수영장 들어가기</button>
+            <button className="accent" disabled={!me} onClick={() => onGo('locker')}>수영장</button>
+            <button className="accent" disabled={!me} onClick={() => onGo('gym-locker')}>헬스장</button>
+            <button className="accent" disabled={!me} onClick={() => onGo('yoga-locker')}>요가원</button>
             <button aria-expanded={panel === 'say'} onClick={() => toggle('say')}>인사</button>
             <button aria-expanded={panel === 'records'} onClick={() => toggle('records')}>기록</button>
           </div>
         </footer>
       )}
+      {hall && <footer>
+        <p className="hint order">{hall === 'gym' ? '강사님' : '선생님'} 목표: {coach}</p>
+        {using === undefined
+          ? <p className="hint">{hall === 'gym' ? '기구를 누르면 운동하고, 바닥을 누르면 걸어요' : '자세를 고르면 빈 매트에서 시작해요'}</p>
+          : hall === 'gym'
+            ? <p className="hint lesson"><b>{EXERCISES[using].name}</b> <span className="muscles">● {muscleNames(using)}</span></p>
+            : <p className="hint lesson"><b>{YOGA[using].name}</b> {YOGA[using].feature}<br /><b>효과</b> {YOGA[using].effect}</p>}
+        <div className="bar">
+          <button className="accent" disabled={!me || using === goal} onClick={() => onUse(goal)}>{hall === 'gym' ? '목표 운동' : '목표 자세'}</button>
+          <button aria-expanded={panel === 'list'} onClick={() => toggle('list')}>{hall === 'gym' ? '기구 30개' : '자세 30개'}</button>
+          <button disabled={using === undefined} onClick={onRest}>쉬기</button>
+          <button aria-expanded={panel === 'say'} onClick={() => toggle('say')}>인사</button>
+        </div>
+      </footer>}
       {area === 'pool' && <footer>
         <p className="hint order">강사님 지시: {coach}</p>
         <p className="hint">

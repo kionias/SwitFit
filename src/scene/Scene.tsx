@@ -3,12 +3,13 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useStat
 import { NeutralToneMapping, Object3D, PMREMGenerator, type PerspectiveCamera, Vector3 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { type Act, type Area, type Point, sample } from '../../shared/motion'
-import { type Look, type Player, SAYINGS } from '../../shared/protocol'
+import { type Act, type Area, type HallArea, type Point, isHall, sample } from '../../shared/motion'
+import { type Look, type Outfit, type Player, SAYINGS } from '../../shared/protocol'
 import type { RoomState } from '../net'
 import type { Wash } from '../shower'
 import { Ball } from './Ball'
 import { calm, focus } from './kit'
+import { Gym, Yoga } from './Halls'
 import { Lens } from './Lens'
 import { Plaza } from './Plaza'
 import { Pool } from './Pool'
@@ -27,10 +28,16 @@ type Vec = [number, number, number]
 type View = { target: Vec; offset: Vec; tall: Vec; near: number; far: number; low: number; sun: Vec; span: number; glow: number }
 
 const INSIDE = { target: [0, 0.78, 0] as Vec, offset: [0.9, 0.35, 2.7] as Vec, tall: [0.6, 0.3, 3.3] as Vec, near: 1.5, far: 3.7, low: 1.62, sun: [2.6, 6, 4] as Vec, span: 5, glow: 0.4 }
+const HALL_VIEW = { target: [0, 0.75, 0] as Vec, tall: [1, 1.9, 5] as Vec, near: 1.6, far: 16, low: 1.55, sun: [6, 14, 9] as Vec, span: 13, glow: 0.55 }
 const VIEWS: Record<Area, View> = {
   plaza: { target: [0, 1.25, 0], offset: [2.1, 1.35, -5.3], tall: [2.8, 2.1, -7.2], near: 2.2, far: 26, low: 1.6, sun: [-20, 24, -17], span: 24, glow: 0.5 },
   locker: INSIDE,
   shower: INSIDE,
+  'gym-locker': INSIDE,
+  'yoga-locker': INSIDE,
+  gym: { ...HALL_VIEW, offset: [1.5, 1.15, 3.2] },
+  // Low enough to see past me to the teacher on her stage.
+  yoga: { ...HALL_VIEW, offset: [0, 0.8, 3.6], tall: [-1, 1.4, 5] },
   pool: { target: [0, 0, 8], offset: [9, 5, -5.6], tall: [7.5, 7.5, -6.4], near: 2.4, far: 30, low: 1.42, sun: [-23, 22, 12.5], span: 24, glow: 0.5 },
 }
 
@@ -53,6 +60,15 @@ function Light({ shadows, area }: { shadows: boolean; area: Area }) {
       maker.dispose()
     }
   }, [gl, scene])
+  // Thirty people on thirty machines: redrawing their soft shadows every third frame looks the same and saves a third of the work.
+  const hall = isHall(area)
+  const frames = useRef(0)
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = !hall
+    gl.shadowMap.needsUpdate = true
+    return () => { gl.shadowMap.autoUpdate = true }
+  }, [gl, hall, shadows])
+  useFrame(() => { if (hall && ++frames.current % 3 === 0) gl.shadowMap.needsUpdate = true })
   const { sun, span, glow } = VIEWS[area]
   const z = area === 'pool' ? 12.5 : 0
   aim.position.set(0, 0, z)
@@ -65,7 +81,7 @@ function Light({ shadows, area }: { shadows: boolean; area: Area }) {
       <directionalLight position={[8, 9, -16]} intensity={0.35} color="#fff4e6" />
       <primitive object={aim} />
       <directionalLight
-        key={area} target={aim} position={[sun[0], sun[1], sun[2] + z]} intensity={area === 'pool' || area === 'plaza' ? 2.8 : 1.7} color="#ffecd2" castShadow={shadows}
+        key={area} target={aim} position={[sun[0], sun[1], sun[2] + z]} intensity={area === 'pool' || area === 'plaza' ? 2.8 : isHall(area) ? 2.1 : 1.7} color="#ffecd2" castShadow={shadows}
         shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-radius={6}
         shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-near={1} shadow-camera-far={75}
       />
@@ -113,7 +129,7 @@ function Pacer({ onSlow }: { onSlow: () => void }) {
 function Follow({ act, area, now, tour }: { act?: Act; area: Area; now: () => number; tour: boolean }) {
   const { camera, gl, size } = useThree()
   const controls = useRef<OrbitControls>(null)
-  const inside = area === 'locker' || area === 'shower'
+  const inside = area === 'shower' || area.endsWith('locker')
   const joined = useRef(false)
   useEffect(() => {
     const v = VIEWS[area]
@@ -168,18 +184,21 @@ type Props = {
   /** Shared words of the pool staff: whom the lifeguard is calling, and the coach's order. */
   warned?: Player | null
   order?: string
+  /** What I am trying on for the gym or yoga, and the machine or pose I am asked for there. */
+  outfits?: Record<HallArea, Outfit>
+  goal?: number
   onLane?: (lane: number, at: Point) => void
   onFloor?: (p: Point) => void
   onPick?: (id: string) => void
   onBlock?: (lane: number) => void
   onBoard?: () => void
   onBall?: () => void
-  onSoon?: (name: string) => void
+  onUse?: (n: number) => void
 }
 
-export default function Scene({ room, area = 'plaza', now, look, wash, warned, order, onLane, onFloor, onPick, onBlock, onBoard, onBall, onSoon }: Props) {
-  const latest = useRef({ onLane, onFloor, onPick, onBlock, onBoard, onBall, onSoon })
-  latest.current = { onLane, onFloor, onPick, onBlock, onBoard, onBall, onSoon }
+export default function Scene({ room, area = 'plaza', now, look, wash, warned, order, outfits, goal = 0, onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse }: Props) {
+  const latest = useRef({ onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse })
+  latest.current = { onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse }
   // Never change, so the room's once-a-second refresh does not rebuild every person and building.
   const [on] = useState(() => ({
     lane: (lane: number, at: Point) => latest.current.onLane?.(lane, at),
@@ -188,23 +207,27 @@ export default function Scene({ room, area = 'plaza', now, look, wash, warned, o
     block: (lane: number) => latest.current.onBlock?.(lane),
     board: () => latest.current.onBoard?.(),
     ball: () => latest.current.onBall?.(),
-    soon: (name: string) => latest.current.onSoon?.(name),
+    use: (n: number) => latest.current.onUse?.(n),
   }))
-  const shared = area === 'plaza' || area === 'pool'
+  const shared = area === 'plaza' || area === 'pool' || isHall(area)
   const players = room && shared ? [...room.players.values()].filter((p) => p.area === area) : []
   const me = room?.selfId ? room.players.get(room.selfId) : undefined
   const ball = room?.ball
+  const tags = useRef(new Map<string, HTMLElement>())
+  const tag = useCallback((id: string) => tags.current.get(id), [])
   const place: Record<Area, () => ReactNode> = {
-    plaza: () => <Plaza onFloor={on.floor} onSoon={on.soon} />,
+    plaza: () => <Plaza onFloor={on.floor} />,
     locker: () => look && <Locker look={look} />,
     shower: () => look && wash && <Shower look={look} wash={wash} />,
+    'gym-locker': () => look && <Locker look={look} hall="gym" outfit={outfits?.gym} />,
+    'yoga-locker': () => look && <Locker look={look} hall="yoga" outfit={outfits?.yoga} />,
+    gym: () => room && <Gym players={room.players} now={now} goal={goal} tag={tag} onFloor={on.floor} onUse={on.use} />,
+    yoga: () => <Yoga now={now} goal={goal} tag={tag} onFloor={on.floor} />,
     pool: () => <Pool onLane={on.lane} onFloor={on.floor} onBlock={on.block} onBoard={on.board} />,
   }
-  const tags = useRef(new Map<string, HTMLElement>())
   // 0: everything, 1: fewer pixels, 2: no shadows either.
   const [saving, setSaving] = useState(0)
   const onSlow = useCallback(() => setSaving((n) => Math.min(2, n + 1)), [])
-  const tag = useCallback((id: string) => tags.current.get(id), [])
   return (
     <>
     <Canvas className="scene" onCreated={({ gl }) => { gl.domElement.style.touchAction = 'none' }} shadows="percentage" dpr={saving ? 1 : [1, 1.5]} gl={{ toneMapping: NeutralToneMapping }} frameloop="demand" camera={{ fov: 42, near: 0.2, far: 160 }}>
@@ -220,10 +243,10 @@ export default function Scene({ room, area = 'plaza', now, look, wash, warned, o
       ))}
     </Canvas>
     <div className="tags">
-      {area === 'pool' && room && ([
-        ['guard', '안전요원', warned && `삑! ${warned.name}님, 레인을 가로지르면 위험해요!`],
-        ['coach', '강사님', order],
-      ] as const).map(([id, name, words]) => (
+      {room && (area === 'pool' || isHall(area)) && ([
+        ...(area === 'pool' ? [['guard', '안전요원', warned && `삑! ${warned.name}님, 레인을 가로지르면 위험해요!`] as const] : []),
+        ['coach', area === 'yoga' ? '요가 선생님' : '강사님', order] as const,
+      ]).map(([id, name, words]) => (
         <div key={id} className="tag tag-staff" ref={(el) => {
           if (el) tags.current.set(id, el)
           return () => { tags.current.delete(id) }

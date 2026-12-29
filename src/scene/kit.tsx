@@ -113,7 +113,7 @@ export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingCon
   return map
 }
 
-export function Sign({ text, note, width, color = '#1b5f8c' }: { text: string; note?: string; width: number; color?: string }) {
+export function Sign({ text, width, color = '#1b5f8c' }: { text: string; width: number; color?: string }) {
   const map = useMemo(() => canvasTexture(768, 256, (g) => {
     g.fillStyle = '#fffdf9'
     g.beginPath()
@@ -125,13 +125,9 @@ export function Sign({ text, note, width, color = '#1b5f8c' }: { text: string; n
     g.fillStyle = color
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.font = `800 ${note ? 104 : 140}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`
-    g.fillText(text, 384, note ? 98 : 136)
-    if (note) {
-      g.font = '700 54px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif'
-      g.fillText(note, 384, 192)
-    }
-  }), [text, note, color])
+    g.font = `800 ${text.length > 5 ? 100 : 140}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`
+    g.fillText(text, 384, 136)
+  }), [text, color])
   useEffect(() => () => map.dispose(), [map])
   return <mesh><planeGeometry args={[width, width / 3]} /><meshStandardMaterial map={map} transparent roughness={0.6} /></mesh>
 }

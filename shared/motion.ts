@@ -1,13 +1,16 @@
 export type Point = { x: number; z: number }
 export type Stroke = 'free' | 'back' | 'breast' | 'fly'
-/** The locker room and shower are private: only the plaza and pool have positions friends can see. */
-export type Area = 'plaza' | 'locker' | 'shower' | 'pool'
+/** Rooms for training together, each behind a private locker room. */
+export type HallArea = 'gym' | 'yoga'
+/** The locker rooms and shower are private: only the plaza, pool, gym, and yoga room have positions friends can see. */
+export type Area = 'plaza' | 'locker' | 'shower' | 'pool' | `${HallArea}-locker` | HallArea
+export const isHall = (area: Area): area is HallArea => area === 'gym' || area === 'yoga'
 /** Worn or carried in the pool: the board means legs only, fins are fast, the snorkel is for looks. */
 export const GEAR = ['board', 'fins', 'snorkel'] as const
 export type Gear = (typeof GEAR)[number]
 type Worn = { [G in Gear]?: true }
-/** `plaza` marks walks that go round the fountain. */
-export type MoveAct = { k: 'move'; from: Point; to: Point; t0: number; plaza?: true } & Worn
+/** `plaza` marks walks that go round the fountain, `room` those in the gym or yoga room; `use` is the machine or pose waiting at the end. */
+export type MoveAct = { k: 'move'; from: Point; to: Point; t0: number; plaza?: true; room?: HallArea; use?: number } & Worn
 export type SwimAct = {
   k: 'swim'
   from: Point
@@ -50,6 +53,21 @@ const THROW_MAX = 12
 export const PLAZA_R = 14.5
 export const FOUNTAIN_R = 3.4
 export const POOL_DOOR: Point = { x: 0, z: 13.2 }
+/** Directions from the fountain to the two smaller buildings, in radians from +z. */
+export const HALL_ANGLE: Record<HallArea, number> = { gym: 1.32, yoga: -1.32 }
+const doorAt = (angle: number): Point => ({ x: Math.sin(angle) * 13.6, z: Math.cos(angle) * 13.6 })
+/** Doors in the plaza, by the locker room behind each. */
+export const DOORS = { locker: POOL_DOOR, 'gym-locker': doorAt(HALL_ANGLE.gym), 'yoga-locker': doorAt(HALL_ANGLE.yoga) } as const
+/** The gym and yoga room are the same size, centred on 0,0. */
+export const HALL = { halfWidth: 8, halfDepth: 9 }
+/** Mats lie across the room, so everyone sees a pose from its side. */
+export const YOGA_TURN = 2
+/** Thirty machines or mats: five rows of six with a corridor in the middle. */
+export const SPOTS: readonly Point[] = [-5.4, -2.4, 0.6, 3.6, 6.6].flatMap((z) => [-6.3, -4.1, -1.9, 1.9, 4.1, 6.3].map((x) => ({ x, z })))
+/** Free floor between the rows of machines, nearest to the entrance first. */
+const AISLES = [8.1, 5.1, 2.1, -0.9, -3.9, -7.6]
+const AISLE_HALF = 0.4
+const CORRIDOR_HALF = 0.8
 const MOVE_SPEED = 2
 const PLAZA_SPEED = 3.5
 const ENTER_SPEED = 3
@@ -70,6 +88,27 @@ const clampPlaza = (p: Point): Point => {
   const k = clamp(r, FOUNTAIN_R + 0.3, PLAZA_R) / r
   return { x: p.x * k, z: p.z * k }
 }
+export const inHall = (p: Point) => Math.abs(p.x) <= HALL.halfWidth && Math.abs(p.z) <= HALL.halfDepth
+const nearestAisle = (z: number) => AISLES.reduce((best, a) => (Math.abs(a - z) < Math.abs(best - z) - 1e-9 ? a : best))
+const inAisle = (p: Point) => Math.abs(p.z - nearestAisle(p.z)) <= AISLE_HALF + 1e-9
+const inCorridor = (p: Point) => Math.abs(p.x) <= CORRIDOR_HALF
+const clampHall = (p: Point, room: HallArea): Point => {
+  const q = { x: clamp(p.x, 0.6 - HALL.halfWidth, HALL.halfWidth - 0.6), z: clamp(p.z, 0.8 - HALL.halfDepth, HALL.halfDepth - 0.5) }
+  if (room === 'yoga' || inCorridor(q)) return q
+  const aisle = nearestAisle(q.z)
+  return { x: q.x, z: clamp(q.z, aisle - AISLE_HALF, aisle + AISLE_HALF) }
+}
+/** Out of a machine to its aisle, along the corridor, and in again. */
+function pastMachines(from: Point, to: Point): Point[] {
+  const [a, b] = [from, to].map((p) => (inAisle(p) || inCorridor(p) ? p : { x: p.x, z: nearestAisle(p.z) }))
+  const same = inAisle(a) && inAisle(b) && nearestAisle(a.z) === nearestAisle(b.z)
+  const path = [from, a, ...(same ? [] : [{ x: 0, z: a.z }, { x: 0, z: b.z }]), b, to]
+  const legs = path.filter((p, i) => i === 0 || distance(p, path[i - 1]) > 1e-6)
+  return legs.length > 1 ? legs : [from, to]
+}
+/** The free machine or mat closest to `near`. */
+export const freeSpot = (near: Point, taken: readonly Point[]): Point | undefined =>
+  SPOTS.filter((s) => !taken.some((t) => t.x === s.x && t.z === s.z)).sort((a, b) => distance(a, near) - distance(b, near))[0]
 export const trackX = (lane: number, track: number) => -POOL.halfWidth + lane * 2.5 + 0.25 + track * 0.5
 
 export function distanceAt(act: Act, now: number): number {
@@ -148,8 +187,9 @@ function overDeck(a: Point, b: Point): Point[] {
 }
 
 /** The way round the pool, or null when the straight line is fine. In and out of the water only at the end of a lane. */
-export function route({ from, to, plaza }: MoveAct): Point[] | null {
+export function route({ from, to, plaza, room }: MoveAct): Point[] | null {
   if (plaza || (from.x === to.x && from.z === to.z)) return null
+  if (room) return room === 'gym' ? pastMachines(from, to) : null
   const [a, b] = [inPool(from), inPool(to)]
   if (a && b) return null
   if (!a && !b) return wet(from, to) ? overDeck(from, to) : null
@@ -180,7 +220,7 @@ const moveMeters = (act: MoveAct) => {
   const d = detour(act)
   return d ? d.first + d.arc + d.last : length(route(act) ?? [act.from, act.to])
 }
-export const moveMs = (act: MoveAct) => (moveMeters(act) / (act.plaza ? PLAZA_SPEED : MOVE_SPEED)) * 1000
+export const moveMs = (act: MoveAct) => (moveMeters(act) / (act.plaza || act.room ? PLAZA_SPEED : MOVE_SPEED)) * 1000
 
 function walkRound(act: MoveAct, d: NonNullable<ReturnType<typeof detour>>, ratio: number): Pose {
   const gone = clamp(ratio, 0, 1) * (d.first + d.arc + d.last)
@@ -199,7 +239,10 @@ export function sample(act: Act, now: number): Pose {
     const round = detour(act)
     if (round) return walkRound(act, round, (now - act.t0) / ms)
     if (act.plaza) return { ...along(act.from, act.to, ms === 0 ? 1 : (now - act.t0) / ms), inWater: false }
-    return walkPath(route(act) ?? [act.from, act.to], ms === 0 ? 1 : (now - act.t0) / ms)
+    const pose = walkPath(route(act) ?? [act.from, act.to], ms === 0 ? 1 : (now - act.t0) / ms)
+    if (!act.room) return pose
+    // Machines face the aisle in front of them, mats the teacher.
+    return { ...pose, inWater: false, heading: pose.moving || act.use === undefined ? pose.heading : act.room === 'gym' ? 0 : YOGA_TURN }
   }
   const x = trackX(act.lane, act.track)
   if (act.dive && now < act.t0 + act.enterMs) {
@@ -250,14 +293,23 @@ const worn = (act: Act, only: readonly Gear[] = GEAR): Worn => Object.fromEntrie
 
 export function startMove(prev: Act, to: Point, now: number, area: Area = 'pool'): MoveAct {
   const from = pointAt(prev, now)
+  if (isHall(area)) return { k: 'move', from, to: clampHall(to, area), t0: now, room: area }
   return area === 'plaza' ? { k: 'move', from, to: clampPlaza(to), t0: now, plaza: true } : { k: 'move', from, to: clampPoint(to), t0: now, ...worn(prev) }
 }
+
+/** Walk to a machine or mat and start exercise or pose `use` there. */
+export const startUse = (prev: Act, room: HallArea, use: number, spot: Point, now: number): MoveAct =>
+  ({ k: 'move', from: pointAt(prev, now), to: spot, t0: now, room, use })
 
 const ashore = (prev: Act, from: Point, now: number): { ashore?: true } =>
   !inPool(from) || (prev.k === 'swim' && prev.ashore && now < prev.t0 + prev.enterMs) ? { ashore: true } : {}
 
 /** Where the `index`-th person in an area stands on arrival; plaza arrivals see the pool's door beside the fountain. */
 export function spawn(area: Area, index: number, now: number): MoveAct {
+  if (isHall(area)) {
+    const spot = { x: (index % 10) - 4.5, z: AISLES[0] + ((Math.floor(index / 10) % 3) - 1) * 0.35 }
+    return { k: 'move', from: spot, to: spot, t0: now, room: area }
+  }
   if (area !== 'plaza') {
     const spot = { x: -9.5, z: 2 + (index % 10) * 2 }
     return { k: 'move', from: spot, to: spot, t0: now }
