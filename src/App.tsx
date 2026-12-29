@@ -65,7 +65,7 @@ export function App() {
         }} />
       ) : (
         <main className="card">
-          <h1>우리끼리 수영장</h1>
+          <h1>SwitFit</h1>
           <p role="alert">링크가 올바르지 않아요. 친구에게 다시 받아 주세요.</p>
           <button className="primary" onClick={() => go('/')}>새 수영장 만들기</button>
         </main>

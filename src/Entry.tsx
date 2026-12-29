@@ -21,7 +21,7 @@ export function Entry({ invited, onEnter }: { invited: boolean; onEnter: (p: Pro
   }
   return (
     <main className="card">
-      <h1>우리끼리 수영장</h1>
+      <h1>SwitFit</h1>
       <p>{invited ? '친구들이 기다리는 광장으로 들어가요.' : '링크 하나면 친구 30명까지 모여 함께 수영할 수 있어요.'}</p>
       <form onSubmit={submit} noValidate>
         <label className="field">

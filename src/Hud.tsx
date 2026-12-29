@@ -79,7 +79,7 @@ export function Hud({ state, me, area, holding, coach, goal, onUse, stroke, noti
     // Phones have a good share sheet; on computers copying the link is quicker.
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
       try {
-        await navigator.share({ title: '우리끼리 수영장', text: '같이 수영하자! 링크를 누르면 바로 들어와.', url: location.href })
+        await navigator.share({ title: 'SwitFit', text: '같이 운동하자! 링크를 누르면 바로 들어와.', url: location.href })
         return
       } catch (e) {
         if ((e as Error).name === 'AbortError') return
