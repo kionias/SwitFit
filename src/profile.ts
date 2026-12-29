@@ -1,7 +1,9 @@
-import { type Look, cleanName, parseLook } from '../shared/protocol'
+import type { HallArea } from '../shared/motion'
+import { type Look, type Outfit, cleanName, parseLook, parseOutfit } from '../shared/protocol'
 import { PRESETS } from './colors'
 
 const KEY = 'swim-pool.profile'
+const OUTFITS_KEY = 'swim-pool.outfits'
 const ID_KEY = 'swim-pool.client'
 
 export type Profile = { name: string; look: Look }
@@ -25,6 +27,28 @@ export function loadProfile(): { name: string; look: Omit<Look, 'gender'> & { ge
 export function saveProfile(p: Profile) {
   try {
     localStorage.setItem(KEY, JSON.stringify(p))
+  } catch {
+    // Only convenience is lost.
+  }
+}
+
+export type Outfits = Record<HallArea, Outfit>
+
+/** Stored next to the profile rather than in it, so profiles saved earlier keep working. */
+export function loadOutfits(): Outfits {
+  let saved: any = null
+  try {
+    saved = JSON.parse(localStorage.getItem(OUTFITS_KEY) ?? 'null')
+  } catch {
+    // Blocked or damaged storage: start fresh.
+  }
+  const dress = (v: unknown): Outfit => parseOutfit(v) ?? { top: fresh(), feet: fresh(), band: fresh() }
+  return { gym: dress(saved?.gym), yoga: dress(saved?.yoga) }
+}
+
+export function saveOutfits(o: Outfits) {
+  try {
+    localStorage.setItem(OUTFITS_KEY, JSON.stringify(o))
   } catch {
     // Only convenience is lost.
   }

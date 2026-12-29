@@ -1,18 +1,17 @@
 import { type ThreeEvent, useFrame } from '@react-three/fiber'
 import { memo, useLayoutEffect, useRef } from 'react'
 import { ConeGeometry, CylinderGeometry, type InstancedMesh, LatheGeometry, type Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector2 } from 'three'
-import { FOUNTAIN_R, PLAZA_R, POOL_DOOR, type Point } from '../../shared/motion'
+import { DOORS, FOUNTAIN_R, HALL_ANGLE, PLAZA_R, POOL_DOOR, type Point } from '../../shared/motion'
 import { DECK_Y, Landscape, Occluder, Sign, TAP_PX, Bench, box, calm, canvasTexture, painted, plant, plaster, once } from './kit'
 import { model, part } from './shapes'
 import { textured } from './texture'
 
 const EDGE = PLAZA_R + 1.2
-/** Add a gym or yoga studio by giving it an `onClick` that walks to its door, like the pool. */
-const SOON = [
-  { text: '헬스장', angle: 1.32, wall: '#ffe3d3', roof: '#ff9d7c', color: '#b5472f' },
-  { text: '요가원', angle: -1.32, wall: '#e9e4fb', roof: '#a493e0', color: '#5c489e' },
+const HALLS = [
+  { text: '헬스장', angle: HALL_ANGLE.gym, door: DOORS['gym-locker'], wall: '#ffe3d3', roof: '#ff9d7c', color: '#b5472f', beacon: '#ff8a5c' },
+  { text: '요가원', angle: HALL_ANGLE.yoga, door: DOORS['yoga-locker'], wall: '#e9e4fb', roof: '#a493e0', color: '#5c489e', beacon: '#8a76cf' },
 ]
-const DOORS = [0, ...SOON.map((b) => b.angle)]
+const PATHS = [0, ...HALLS.map((b) => b.angle)]
 
 const paving = () => canvasTexture(1024, 1024, (g) => {
   const mid = 512
@@ -34,7 +33,7 @@ const paving = () => canvasTexture(1024, 1024, (g) => {
     }
   }
   // Paths to the doors; canvas down is +z.
-  for (const angle of DOORS) {
+  for (const angle of PATHS) {
     g.save()
     g.translate(mid, mid)
     g.rotate(-angle)
@@ -148,10 +147,32 @@ function smallHouse(wall: string, roof: string) {
     part(box(9, 0.45, 6, 0.18), roof, { at: [0, 3.5, -2.7] }),
     part(box(6.4, 0.9, 4, 0.18), roof, { at: [0, 4.0, -2.9] }),
     part(box(8.6, 0.4, 5.6, 0.08), roof, { at: [0, 0.2, -2.7] }),
-    part(box(1.9, 2.3, 0.16, 0.05), '#ffffff', { at: [0, 1.15, 0.02] }),
+    // Door frame, two doors standing open, and a step.
+    ...[-1.02, 1.02].map((x) => part(box(0.22, 2.4, 0.3, 0.06), '#ffffff', { at: [x, 1.2, 0.08] })),
+    ...[-1, 1].map((s) => part(box(0.07, 2.1, 0.8, 0.03), '#ffffff', { at: [s * 0.98, 1.08, 0.5], turn: [0, s * 0.3, 0] })),
+    part(box(2.3, 0.1, 1, 0.04), '#fffaf2', { at: [0, 0.05, 0.45] }),
     part(box(2.4, 0.14, 0.9, 0.05), roof, { at: [0, 2.5, 0.4] }),
   )
 }
+/** The hall behind the open door: mirrors and dumbbells, or mats by a window. */
+const glimpse = (gym: boolean) => canvasTexture(256, 296, (g) => {
+  const rect = (color: string, x: number, y: number, w: number, h: number, r = 0) => {
+    g.fillStyle = color
+    g.beginPath()
+    g.roundRect(x, y, w, h, r)
+    g.fill()
+  }
+  rect(gym ? '#ffe6da' : '#efe9fb', 0, 0, 256, 296)
+  rect(gym ? '#8b959d' : '#dfb98d', 0, 206, 256, 90)
+  rect(gym ? '#cfe9f2' : '#fdf3e0', 58, 56, 140, 116, 8)
+  for (let i = 0; i < 3; i++) {
+    if (gym) {
+      rect('#56636f', 52 + i * 56, 190, 40, 8, 4)
+      for (const x of [46, 86]) rect('#ff7d6b', x + i * 56, 178, 12, 32, 5)
+    } else rect(['#f2a0b5', '#8fcfc4', '#b7a4e6'][i], 34 + i * 66, 226, 56, 30, 8)
+  }
+  rect('#ffe3a6', 98, 18, 60, 12, 6)
+})
 const lamp = model(
   part(new CylinderGeometry(0.16, 0.2, 0.18, 16), '#3f6b78', { at: [0, 0.09, 0] }),
   part(new CylinderGeometry(0.05, 0.07, 2.6, 12), '#3f6b78', { at: [0, 1.4, 0] }),
@@ -179,7 +200,7 @@ const TREES: [number, number, number][] = [
 ]
 
 /** Bobbing marker that says "come in here". */
-function Beacon() {
+function Beacon({ at, color }: { at: Point; color: string }) {
   const arrow = useRef<Mesh>(null)
   const halo = useRef<Mesh>(null)
   useFrame(({ clock }) => {
@@ -188,9 +209,9 @@ function Beacon() {
     halo.current!.scale.setScalar(1 + Math.sin(t * 3) * 0.08)
   })
   return (
-    <group position={[POOL_DOOR.x, DECK_Y, POOL_DOOR.z - 0.2]}>
-      <mesh ref={arrow} rotation-x={Math.PI} castShadow><coneGeometry args={[0.36, 0.7, 28]} /><meshStandardMaterial color="#ff6a4d" emissive="#ff4a2a" emissiveIntensity={0.4} roughness={0.4} /></mesh>
-      <mesh ref={halo} rotation-x={-Math.PI / 2} position-y={0.02}><ringGeometry args={[0.95, 1.25, 48]} /><meshBasicMaterial color="#ff6a4d" transparent opacity={0.75} /></mesh>
+    <group position={[at.x, DECK_Y, at.z]}>
+      <mesh ref={arrow} rotation-x={Math.PI} castShadow><coneGeometry args={[0.36, 0.7, 28]} /><meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} roughness={0.4} /></mesh>
+      <mesh ref={halo} rotation-x={-Math.PI / 2} position-y={0.02}><ringGeometry args={[0.95, 1.25, 48]} /><meshBasicMaterial color={color} transparent opacity={0.75} /></mesh>
     </group>
   )
 }
@@ -199,11 +220,11 @@ const stoneOnce = once(() => textured(new MeshStandardMaterial({ map: paving(), 
 const haloOnce = once(glow)
 const houseOnce = once(poolHouse)
 const hallOnce = once(entrance)
-const smallOnce = once(() => SOON.map((b) => smallHouse(b.wall, b.roof)))
+const smallOnce = once(() => HALLS.map((b, i) => ({ shape: smallHouse(b.wall, b.roof), view: glimpse(i === 0) })))
 
-type Props = { onFloor?: (p: Point) => void; onSoon?: (name: string) => void }
+type Props = { onFloor?: (p: Point) => void }
 
-export const Plaza = memo(function Plaza({ onFloor, onSoon }: Props) {
+export const Plaza = memo(function Plaza({ onFloor }: Props) {
   const stone = stoneOnce()
   const halo = haloOnce()
   const house = houseOnce()
@@ -221,7 +242,8 @@ export const Plaza = memo(function Plaza({ onFloor, onSoon }: Props) {
         <mesh rotation-x={-Math.PI / 2} position-y={DECK_Y} receiveShadow><torusGeometry args={[EDGE, 0.14, 10, 90]} /><meshStandardMaterial color="#fffaf2" roughness={0.6} /></mesh>
       </group>
       <Fountain />
-      <Beacon />
+      <Beacon at={{ x: POOL_DOOR.x, z: POOL_DOOR.z - 0.2 }} color="#ff6a4d" />
+      {HALLS.map((b) => <Beacon key={b.text} at={b.door} color={b.beacon} />)}
       <Occluder>
         <group position={[0, DECK_Y - 0.02, 14.9]} rotation-y={Math.PI} onClick={tap(() => onFloor?.(POOL_DOOR))}>
           <mesh geometry={house} material={plaster} castShadow receiveShadow />
@@ -231,12 +253,13 @@ export const Plaza = memo(function Plaza({ onFloor, onSoon }: Props) {
           <group position={[0, 4.75, 0.45]}><Sign text="수영장" width={4.6} /></group>
         </group>
       </Occluder>
-      {SOON.map((b, i) => (
+      {HALLS.map((b, i) => (
         <Occluder key={b.text}>
-          <group position={[Math.sin(b.angle) * 16.4, DECK_Y - 0.02, Math.cos(b.angle) * 16.4]} rotation-y={b.angle + Math.PI} onClick={tap(() => onSoon?.(b.text))}>
-            <mesh geometry={small[i]} material={plaster} castShadow receiveShadow />
+          <group position={[Math.sin(b.angle) * 16.4, DECK_Y - 0.02, Math.cos(b.angle) * 16.4]} rotation-y={b.angle + Math.PI} onClick={tap(() => onFloor?.(b.door))}>
+            <mesh geometry={small[i].shape} material={plaster} castShadow receiveShadow />
+            <mesh position={[0, 1.2, 0.03]}><planeGeometry args={[1.9, 2.2]} /><meshBasicMaterial map={small[i].view} toneMapped={false} /></mesh>
             {[-2.8, 2.8].map((x) => <mesh key={x} position={[x, 1.7, 0.03]} material={glass}><planeGeometry args={[1.9, 1.5]} /></mesh>)}
-            <group position={[0, 3.95, 0.5]}><Sign text={b.text} note="준비 중" width={3.4} color={b.color} /></group>
+            <group position={[0, 3.95, 0.5]}><Sign text={b.text} width={3.4} color={b.color} /></group>
           </group>
         </Occluder>
       ))}

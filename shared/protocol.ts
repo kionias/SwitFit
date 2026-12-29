@@ -1,21 +1,27 @@
-import { type Act, type Area, type Ball, GEAR, type Gear, type Point, type Stroke, LANES, SPEED } from './motion'
+import { type Act, type Area, type Ball, GEAR, type Gear, type HallArea, type Point, type Stroke, LANES, SPEED } from './motion'
 
 export const CAPACITY = 30
 export const MAX_MESSAGE = 512
 export const MAX_NAME = 10
 export const STYLES = 3
-const AREAS: readonly Area[] = ['plaza', 'locker', 'shower', 'pool']
+/** Machines in the gym, and poses in the yoga room. */
+export const COUNT = 30
+const AREAS: readonly Area[] = ['plaza', 'locker', 'shower', 'pool', 'gym-locker', 'gym', 'yoga-locker', 'yoga']
 export const SAYINGS: readonly string[] = [
   '❤️', '👏', '😂', '🏊', '안녕!', '같이 수영하자', '조금만 쉬자', '한 바퀴 더!', '수고했어', '먼저 갈게',
 ]
 
 export type Item = { style: number; color: string }
 export type Look = { gender: 'm' | 'f'; suit: Item; cap: Item; goggles: Item; fins: { color: string; tip: string } }
-export type Player = { id: string; name: string; look: Look; area: Area; act: Act }
+/** Clothes for the gym or yoga; `feet` are shoes in one and socks in the other. Not part of `Look`, or joining would exceed MAX_MESSAGE. */
+export type Outfit = { top: Item; feet: Item; band: Item }
+export type Player = { id: string; name: string; look: Look; area: Area; act: Act; wear?: Partial<Record<HallArea, Outfit>> }
 export type ClientMsg =
   | { t: 'join'; name: string; look: Look; clientId: string }
   | { t: 'go'; area: Area }
   | { t: 'look'; look: Look }
+  | { t: 'wear'; area: HallArea; outfit: Outfit }
+  | { t: 'use'; n: number }
   | { t: 'move'; to: Point }
   | { t: 'swim'; lane: number; stroke: Stroke; dive?: true }
   | { t: 'gear'; gear: Gear; on: boolean }
@@ -24,7 +30,7 @@ export type ClientMsg =
   | { t: 'with'; id: string }
   | { t: 'say'; n: number }
   | { t: 'time'; c: number }
-export type ErrorCode = 'bad-request' | 'room-full' | 'lane-full' | 'not-swimming' | 'wrong-place' | 'too-far'
+export type ErrorCode = 'bad-request' | 'room-full' | 'lane-full' | 'not-swimming' | 'wrong-place' | 'too-far' | 'busy'
 export type ServerMsg =
   | { t: 'welcome'; id: string; now: number; players: Player[]; ball: Ball }
   | { t: 'joined'; player: Player }
@@ -33,6 +39,7 @@ export type ServerMsg =
   | { t: 'ball'; ball: Ball }
   | { t: 'went'; id: string; area: Area; act: Act }
   | { t: 'look'; id: string; look: Look }
+  | { t: 'wear'; id: string; area: HallArea; outfit: Outfit }
   | { t: 'say'; id: string; n: number }
   | { t: 'time'; c: number; now: number }
   | { t: 'error'; code: ErrorCode }
@@ -57,6 +64,11 @@ export function parseLook(v: any): Look | null {
   return { gender: v.gender, suit, cap, goggles, fins: { color: v.fins.color, tip: v.fins.tip } }
 }
 
+export function parseOutfit(v: any): Outfit | null {
+  const [top, feet, band] = [parseItem(v?.top), parseItem(v?.feet), parseItem(v?.band)]
+  return top && feet && band && { top, feet, band }
+}
+
 export function parseClientMsg(raw: unknown): ClientMsg | null {
   if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return null
   let m: any
@@ -79,6 +91,12 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const look = parseLook(m.look)
       return look && { t: 'look', look }
     }
+    case 'wear': {
+      const outfit = parseOutfit(m.outfit)
+      return outfit && (m.area === 'gym' || m.area === 'yoga') ? { t: 'wear', area: m.area, outfit } : null
+    }
+    case 'use':
+      return isIndex(m.n, COUNT) ? { t: 'use', n: m.n } : null
     case 'move':
     case 'throw':
       if (!isNumber(m.to?.x) || !isNumber(m.to?.z)) return null

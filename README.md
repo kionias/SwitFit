@@ -1,6 +1,6 @@
 # 우리끼리 수영장
 
-링크 하나로 친구 30명까지 광장에 모여, 갈아입고 씻고 나란히 헤엄치는 3D 웹 수영장.
+링크 하나로 친구 30명까지 광장에 모여, 수영장에서 나란히 헤엄치고 헬스장과 요가원에서 함께 운동하는 3D 웹 공간.
 
 - 설계: [docs/plan.md](docs/plan.md)
 - 개발 계획: [docs/development-plan.md](docs/development-plan.md)
@@ -24,7 +24,7 @@ npm run dev                           # http://localhost:5173
 ```bash
 npm test                                                    # 전체 테스트
 npm run check                                               # 타입 검사
-node scripts/bots.mjs http://localhost:8787 <방 코드> 29     # 가상 친구 29명, 60초. 뒤에 `60 plaza`를 붙이면 광장
+node scripts/bots.mjs http://localhost:8787 <방 코드> 29     # 가상 친구 29명, 60초. 뒤에 `60 plaza`를 붙이면 광장, `gym`은 헬스장, `yoga`는 요가원
 ```
 
 방 코드는 주소 `/r/` 뒤의 12자이다.

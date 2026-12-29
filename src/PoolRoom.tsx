@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Act, type Area, LANES, POOL, POOL_DOOR, type Point, REACH, type Stroke, ballAt, moveMs, sample } from '../shared/motion'
-import type { ErrorCode, Player } from '../shared/protocol'
-import { LockerPanel, ShowerPanel } from './Dressing'
+import { type Act, type Area, DOORS, LANES, POOL, type Point, REACH, type Stroke, ballAt, isHall, moveMs, sample } from '../shared/motion'
+import { COUNT, type ErrorCode, type Player } from '../shared/protocol'
+import { HallLockerPanel, LockerPanel, ShowerPanel } from './Dressing'
 import { Hud } from './Hud'
+import { type Lesson, doneText, goalOf, goalText, newLesson, study } from './lesson'
 import { type RoomState, connectRoom } from './net'
-import { type Profile, clientId, saveProfile } from './profile'
+import { type Profile, clientId, loadOutfits, saveOutfits, saveProfile } from './profile'
 import { createRecorder, loadRecords } from './records'
 import Scene from './scene/Scene'
 import { BEAT } from './scene/strokes'
@@ -17,7 +18,8 @@ const ERRORS: Record<ErrorCode, string> = {
   'room-full': '수영장이 가득 찼어요.',
   'lane-full': '이 레인은 가득 찼어요. 다른 레인을 골라 주세요.',
   'not-swimming': '친구가 지금은 헤엄치고 있지 않아요.',
-  'wrong-place': '수영장 안에서만 할 수 있어요.',
+  'wrong-place': '여기에서는 할 수 없어요.',
+  busy: '친구가 쓰고 있는 기구예요. 친구가 내려오면 쓸 수 있어요.',
   'too-far': '공을 잡지 못했어요. 가까이 가서 다시 눌러 주세요.',
 }
 const today = () => new Date().toLocaleDateString('sv-SE')
@@ -36,6 +38,12 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   const wash = useRef(newWash(0))
   const wantsBall = useRef(false)
   const training = useRef<Training | null>(null)
+  const [outfits, setOutfits] = useState(loadOutfits)
+  /** Kept while I visit other places, so a goal waits until I reach it. */
+  const [lessons] = useState((): { gym: Lesson; yoga: Lesson } => {
+    const any = () => newLesson(Math.floor(Math.random() * COUNT))
+    return { gym: any(), yoga: any() }
+  })
 
   const me = state?.selfId ? state.players.get(state.selfId) : undefined
   // Keep showing the same place while reconnecting.
@@ -49,6 +57,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
       const before = recorder.session.meters
       recorder.add(act, until, today())
       training.current = train(training.current, act, recorder.session.meters - before, until)
+      if (act.k === 'move' && act.room) lessons[act.room] = study(lessons[act.room], act.room, act, until)
     }
     const c = connectRoom({
       url: `${location.origin.replace(/^http/, 'ws')}/socket?room=${room}`,
@@ -82,7 +91,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
       removeEventListener('online', wake)
       document.removeEventListener('visibilitychange', wake)
     }
-  }, [room, profile, recorder, sound])
+  }, [room, profile, recorder, lessons, sound])
 
   const say = useCallback((text: string) => setNotice(text), [])
   useEffect(() => {
@@ -131,13 +140,14 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
     conn?.send({ t: 'go', area: to })
   }, [conn])
 
-  // Things I walk up to: the pool building's door, and the ball after tapping it.
+  // Things I walk up to: the doors in the plaza, and the ball after tapping it.
   useEffect(() => {
     if (!conn || act?.k !== 'move') return
     const near = (p: Point, d: number) => Math.hypot(act.to.x - p.x, act.to.z - p.z) < d
     const wait = act.t0 + moveMs(act) - conn.now()
-    if (area === 'plaza' && near(POOL_DOOR, 1.2)) {
-      const id = setTimeout(() => go('locker'), wait)
+    const door = area === 'plaza' && (Object.keys(DOORS) as (keyof typeof DOORS)[]).find((d) => near(DOORS[d], 1.2))
+    if (door) {
+      const id = setTimeout(() => go(door), wait)
       return () => clearTimeout(id)
     }
     const ball = latest.current?.ball
@@ -197,6 +207,14 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
     setNotice(`안전요원: ${warnedName}님, 레인을 가로지르면 위험해요!`)
     if (mine) sound.speak('레인을 가로지르면 위험해요. 로프를 넘지 말아 주세요.')
   }, [crossing, mine, warnedName, sound])
+  const hall = isHall(area) ? area : null
+  const lesson = hall && lessons[hall]
+  const goal = lesson ? goalOf(lesson) : 0
+  const asked = hall ? goalText(hall, goal) : ''
+  const lessonDone = lesson?.doneAt != null
+  const teaching = lessonDone ? `${asked} 완료! 잘했어요 👏` : `${me ? `${me.name}님, ` : ''}${asked} 해 볼까요?`
+  useEffect(() => { if (asked) sound.speak(lessonDone ? '잘했어요!' : `${asked}, 해 볼까요?`) }, [asked, lessonDone, sound])
+  const use = useCallback((n: number) => conn?.send({ t: 'use', n }), [conn])
   const spoken = area === 'pool' ? orderText(order) : ''
   useEffect(() => { if (spoken) sound.speak(`${spoken.replace(/m$/, '미터')} 갈게요!`) }, [spoken, order.slot, sound])
 
@@ -211,14 +229,13 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   }
   return (
     <>
-      {conn && <Scene room={state ?? undefined} now={conn.now} area={area} look={look} wash={wash} warned={warned} order={coaching}
+      {conn && <Scene room={state ?? undefined} now={conn.now} area={area} look={look} wash={wash} warned={warned} order={hall ? teaching : coaching} outfits={outfits} goal={goal}
         onLane={(lane, at) => (holding ? conn.send({ t: 'throw', to: at }) : swim(lane))} onFloor={aim} onPick={(id) => {
           const p = state?.players.get(id)
           if (holding && p) conn.send({ t: 'throw', to: { x: sample(p.act, conn.now()).x, z: sample(p.act, conn.now()).z } })
           else setPicked(id)
         }}
-        onBlock={dive} onBoard={() => conn.send({ t: 'gear', gear: 'board', on: !act?.board })} onBall={fetchBall}
-        onSoon={(name) => setNotice(`${name}은 아직 준비 중이에요.`)} />}
+        onBlock={dive} onBoard={() => conn.send({ t: 'gear', gear: 'board', on: !act?.board })} onBall={fetchBall} onUse={use} />}
       {area === 'locker' && (
         <LockerPanel look={look} onChange={setLook} onBack={() => go('plaza')} onDone={() => {
           conn?.send({ t: 'look', look })
@@ -226,9 +243,19 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
           go('shower')
         }} />
       )}
+      {(area === 'gym-locker' || area === 'yoga-locker') && (() => {
+        const to = area === 'gym-locker' ? 'gym' : 'yoga'
+        return (
+          <HallLockerPanel key={to} hall={to} outfit={outfits[to]} onChange={(o) => setOutfits({ ...outfits, [to]: o })} onBack={() => go('plaza')} onDone={() => {
+            conn?.send({ t: 'wear', area: to, outfit: outfits[to] })
+            saveOutfits(outfits)
+            go(to)
+          }} />
+        )
+      })()}
       {area === 'shower' && <ShowerPanel wash={wash} onWater={(on) => sound.shower(on)} onBack={() => go('locker')} onDone={() => go('pool')} />}
       <Hud
-        state={state} me={me} area={area} holding={holding} coach={`${orderText(order)} · ${done ? '완료 👏' : `${Math.floor(meters)}m 했어요`}`} stroke={stroke} notice={notice} recorder={recorder} sound={sound}
+        state={state} me={me} area={area} holding={holding} coach={hall && lesson ? `${asked} · ${doneText(hall, lesson)}` : `${orderText(order)} · ${done ? '완료 👏' : `${Math.floor(meters)}m 했어요`}`} goal={goal} onUse={use} stroke={stroke} notice={notice} recorder={recorder} sound={sound}
         picked={picked} onPicked={setPicked} say={say}
         onStroke={(s) => { setStroke(s); if (me?.act.k === 'swim') swim(me.act.lane, s) }}
         onRest={() => { if (me && conn) move(sample(me.act, conn.now())) }}

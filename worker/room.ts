@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { type Act, type Ball, REACH, type SwimAct, TRACKS, ballAt, joinSwim, sample, spawn, startDive, startMove, startSwim, throwBall, withGear } from '../shared/motion'
+import { type Act, type Ball, type MoveAct, REACH, SPOTS, type SwimAct, TRACKS, ballAt, freeSpot, isHall, joinSwim, sample, spawn, startDive, startMove, startSwim, startUse, throwBall, withGear } from '../shared/motion'
 import { CAPACITY, type ClientMsg, type ErrorCode, type Player, type ServerMsg, parseClientMsg } from '../shared/protocol'
 
 /** Lives in the socket attachment, so it survives hibernation and disappears with the connection. */
@@ -47,6 +47,10 @@ export class Room extends DurableObject<Cloudflare.Env> {
     if (msg.t === 'look') {
       this.update(ws, member, { look: msg.look })
       return this.broadcast({ t: 'look', id: info.player.id, look: msg.look })
+    }
+    if (msg.t === 'wear') {
+      this.update(ws, member, { wear: { ...info.player.wear, [msg.area]: msg.outfit } })
+      return this.broadcast({ t: 'wear', id: info.player.id, area: msg.area, outfit: msg.outfit })
     }
     if (msg.t === 'go') {
       const { area } = msg
@@ -100,12 +104,18 @@ export class Room extends DurableObject<Cloudflare.Env> {
     for (const m of others) this.send(m.ws, { t: 'joined', player })
   }
 
-  private act(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'move' | 'swim' | 'with' | 'gear' }>) {
+  private act(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'move' | 'use' | 'swim' | 'with' | 'gear' }>) {
     const now = Date.now()
     const { player } = info
-    if (player.area !== 'pool' && (msg.t !== 'move' || player.area !== 'plaza')) return this.fail(ws, 'wrong-place')
+    const walkable = player.area === 'plaza' || player.area === 'pool' || isHall(player.area)
+    if (msg.t === 'move' ? !walkable : msg.t !== 'use' && player.area !== 'pool') return this.fail(ws, 'wrong-place')
     let act: Act
-    if (msg.t === 'move') {
+    if (msg.t === 'use') {
+      if (!isHall(player.area)) return this.fail(ws, 'wrong-place')
+      const spot = this.spotFor(player, msg.n, now)
+      if (!spot) return this.fail(ws, 'busy')
+      act = startUse(player.act, player.area, msg.n, spot, now)
+    } else if (msg.t === 'move') {
       act = startMove(player.act, msg.to, now, player.area)
     } else if (msg.t === 'gear') {
       act = withGear(player.act, msg.gear, msg.on, now)
@@ -125,6 +135,15 @@ export class Room extends DurableObject<Cloudflare.Env> {
     if (act.k === 'swim' || act.board) this.letGo(player)
     this.update(ws, info, { act })
     this.broadcast({ t: 'act', id: player.id, act })
+  }
+
+  /** Machine `n` if nobody else is on it, or for yoga my own mat, else the nearest free one. */
+  private spotFor({ id, area, act }: Player, n: number, now: number) {
+    const taken = this.members().map((m) => m.info.player)
+      .filter((p) => p.id !== id && p.area === area && p.act.k === 'move' && p.act.use !== undefined)
+      .map((p) => (p.act as MoveAct).to)
+    if (area === 'gym') return taken.some((t) => t.x === SPOTS[n].x && t.z === SPOTS[n].z) ? undefined : SPOTS[n]
+    return act.k === 'move' && act.use !== undefined ? act.to : freeSpot(sample(act, now), taken)
   }
 
   private play(ws: WebSocket, info: Member['info'], msg: Extract<ClientMsg, { t: 'grab' | 'throw' }>) {

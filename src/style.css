@@ -81,6 +81,13 @@ h2 { margin: 0; font-size: 1.15rem; }
 .records .head { font-weight: 600; }
 .hud footer { margin-top: auto; }
 .hint { width: fit-content; max-width: 100%; margin: 0 auto 8px; padding: 4px 14px; border-radius: 14px; background: rgb(255 253 249 / 0.88); font-size: 0.9rem; text-align: center; font-variant-numeric: tabular-nums; }
+.lesson { max-width: 520px; padding: 8px 16px; }
+.muscles { color: #c22f17; font-weight: 700; }
+.lessons { display: grid; gap: 6px; }
+.lessons button { display: block; width: 100%; padding: 8px 14px; border-radius: 14px; background: #eef5f5; text-align: left; white-space: normal; }
+.lessons button[aria-pressed='true'] { background: #1b5f8c; }
+.lessons small { display: block; font-weight: 400; }
+.lessons em { margin-left: 8px; padding: 1px 8px; border-radius: 9px; background: #c8432f; color: #fff; font-size: 0.75rem; font-style: normal; }
 .bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .strokes, .actions { display: flex; gap: 4px; }
 .strokes { padding: 4px; border-radius: 26px; background: rgb(255 253 249 / 0.7); }

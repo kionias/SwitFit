@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useState } from 'react'
-import type { Look } from '../shared/protocol'
+import type { HallArea } from '../shared/motion'
+import type { Look, Outfit } from '../shared/protocol'
 import { PRESETS } from './colors'
 import { type Part, type Wash, scrub, toggleWater, washAt } from './shower'
 
@@ -50,6 +51,37 @@ export function LockerPanel({ look, onChange, onDone, onBack }: LockerProps) {
       )}
       <ColorField label={`${label} 색상`} name={`${tab}-color`} value={look[tab].color} onChange={(color) => change({ color })} />
       {tab === 'fins' && <ColorField label="오리발 끝단 색상" name="fins-tip" value={look.fins.tip} onChange={(tip) => change({ tip })} />}
+      <div className="next"><button onClick={onBack}>← 광장</button><button className="accent" onClick={onDone}>다 골랐어요 →</button></div>
+    </section>
+  )
+}
+
+const HALL_TABS: Record<HallArea, [keyof Outfit, string, string[]][]> = {
+  gym: [['top', '👕 옷', ['민소매', '반팔', '후드']], ['feet', '👟 신발', ['러닝화', '하이탑', '단화']], ['band', '🎀 머리띠', ['얇은', '넓은', '리본']]],
+  yoga: [['top', '🧘 옷', ['민소매', '반팔', '긴소매']], ['feet', '🧦 양말', ['발목', '긴', '발가락']], ['band', '🎀 머리띠', ['얇은', '넓은', '리본']]],
+}
+
+export function HallLockerPanel({ hall, outfit, onChange, onDone, onBack }: { hall: HallArea; outfit: Outfit; onChange: (o: Outfit) => void; onDone: () => void; onBack: () => void }) {
+  const [tab, setTab] = useState<keyof Outfit>('top')
+  const [, text, styles] = HALL_TABS[hall].find(([t]) => t === tab)!
+  const label = text.split(' ')[1]
+  const change = (patch: Partial<Outfit['top']>) => onChange({ ...outfit, [tab]: { ...outfit[tab], ...patch } })
+  const place = hall === 'gym' ? '헬스장' : '요가원'
+  return (
+    <section className="dressing" aria-label={`${place} 탈의실`}>
+      <h2>{place} 탈의실</h2>
+      <div className="tabs" role="group" aria-label="고를 물건">
+        {HALL_TABS[hall].map(([t, name]) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{name}</button>)}
+      </div>
+      <fieldset>
+        <legend>{label} 모양</legend>
+        <div className="choices">
+          {styles.map((name, i) => (
+            <label key={name}><input type="radio" name={`${tab}-style`} checked={outfit[tab].style === i} onChange={() => change({ style: i })} />{name}</label>
+          ))}
+        </div>
+      </fieldset>
+      <ColorField label={`${label} 색상`} name={`${tab}-color`} value={outfit[tab].color} onChange={(color) => change({ color })} />
       <div className="next"><button onClick={onBack}>← 광장</button><button className="accent" onClick={onDone}>다 골랐어요 →</button></div>
     </section>
   )

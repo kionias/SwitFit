@@ -12,34 +12,40 @@ export function crossedAt(act: Act): number | null {
     const k = ropeOn(act.from, { x: trackX(act.lane, act.track), z: act.z0 })
     return k === null ? null : act.t0 + k * act.enterMs
   }
-  const k = act.plaza || route(act) ? null : ropeOn(act.from, act.to)
+  const k = act.plaza || act.room || route(act) ? null : ropeOn(act.from, act.to)
   return k === null ? null : act.t0 + k * moveMs(act)
 }
 
+type Walk = Point & { heading: number; moving: boolean }
 /** Round the deck and back; the coach pauses at every corner of this path. */
 const ROUND: Point[] = [[-8.75, 0.2], [-8.75, 8], [-8.75, 16.5], [-8.75, 8], [-8.75, -2.6], [-3, -2.7], [5, -2.7], [-3, -2.7]].map(([x, z]) => ({ x, z }))
 const PAUSE_MS = 9000
 const WALK_SPEED = 1.1
-const LEGS = ROUND.map((from, i) => {
-  const to = ROUND[(i + 1) % ROUND.length]
-  return { from, to, ms: (Math.hypot(to.x - from.x, to.z - from.z) / WALK_SPEED) * 1000 }
-})
-const ROUND_MS = LEGS.reduce((sum, l) => sum + PAUSE_MS + l.ms, 0)
-
-/** Where the coach is, from the clock, so everyone sees the same. While pausing the coach faces the water. */
-export function coachAt(now: number): Point & { heading: number; moving: boolean } {
-  let t = now % ROUND_MS
-  for (const { from, to, ms } of LEGS) {
-    if (t < PAUSE_MS) return { ...from, heading: Math.atan2(-from.x, 8 - from.z), moving: false }
-    t -= PAUSE_MS
-    if (t < ms) {
-      const k = t / ms
-      return { x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, heading: Math.atan2(to.x - from.x, to.z - from.z), moving: true }
+/** Where somebody walking this round is, from the clock, so everyone sees the same. */
+function patrol(round: Point[], facing: (from: Point) => number): (now: number) => Walk {
+  const legs = round.map((from, i) => {
+    const to = round[(i + 1) % round.length]
+    return { from, to, ms: (Math.hypot(to.x - from.x, to.z - from.z) / WALK_SPEED) * 1000 }
+  })
+  const total = legs.reduce((sum, l) => sum + PAUSE_MS + l.ms, 0)
+  return (now) => {
+    let t = now % total
+    for (const { from, to, ms } of legs) {
+      if (t < PAUSE_MS) return { ...from, heading: facing(from), moving: false }
+      t -= PAUSE_MS
+      if (t < ms) {
+        const k = t / ms
+        return { x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, heading: Math.atan2(to.x - from.x, to.z - from.z), moving: true }
+      }
+      t -= ms
     }
-    t -= ms
+    return { ...round[0], heading: 0, moving: false }
   }
-  return { ...ROUND[0], heading: 0, moving: false }
 }
+/** While pausing the coach faces the water. */
+export const coachAt = patrol(ROUND, (from) => Math.atan2(-from.x, 8 - from.z))
+/** The trainer keeps to the corridor and aisles, and faces the entrance while pausing. */
+export const trainerAt = patrol([[0, 7.9], [0, 5.1], [3, 5.1], [0, 5.1], [0, 2.1], [-3, 2.1], [0, 2.1], [0, -0.9]].map(([x, z]) => ({ x, z })), () => 0)
 
 export type Order = { slot: number; stroke: Stroke; board: boolean; meters: number }
 
