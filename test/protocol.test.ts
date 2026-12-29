@@ -1,0 +1,63 @@
+import { describe, expect, test } from 'vitest'
+import { SAYINGS, cleanName, newRoomCode, parseClientMsg, roomFromPath } from '../shared/protocol'
+
+const clientId = '3f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3d'
+const join = { t: 'join', name: '민지', look: { cap: 0, suit: 7 }, clientId }
+const parse = (v: unknown) => parseClientMsg(JSON.stringify(v))
+
+describe('cleanName', () => {
+  test.each([
+    ['  민지 ', '민지'],
+    ['민\u0000지\n', '민지'],
+    ['\u202E민지', '민지'],
+    ['가나다라마바사아자차카', '가나다라마바사아자차'],
+    ['🏊🏊🏊🏊🏊🏊🏊🏊🏊🏊🏊', '🏊🏊🏊🏊🏊🏊🏊🏊🏊🏊'],
+    [' \u200b\u3000 ', ''],
+  ])('%j becomes %j', (raw, clean) => expect(cleanName(raw)).toBe(clean))
+})
+
+describe('parseClientMsg', () => {
+  test.each([
+    join,
+    { t: 'move', to: { x: 1, z: 2 } },
+    { t: 'swim', lane: 5, stroke: 'fly' },
+    { t: 'with', id: clientId },
+    { t: 'say', n: SAYINGS.length - 1 },
+    { t: 'time', c: 12.5 },
+  ])('accepts %j', (msg) => expect(parse(msg)).toEqual(msg))
+
+  test.each([
+    null, [], 'x', { t: 'nope' }, { t: '__proto__' },
+    { ...join, name: '  ' }, { ...join, name: 3 }, { ...join, clientId: 'me' },
+    { ...join, look: { cap: 8, suit: 0 } }, { ...join, look: null },
+    { t: 'move', to: { x: null, z: 0 } }, { t: 'move', to: { x: '1', z: 0 } }, { t: 'move' },
+    { t: 'swim', lane: -1, stroke: 'free' }, { t: 'swim', lane: 6, stroke: 'free' },
+    { t: 'swim', lane: 1.5, stroke: 'free' }, { t: 'swim', lane: 1, stroke: 'toString' },
+    { t: 'with', id: 4 }, { t: 'say', n: SAYINGS.length }, { t: 'say', n: -1 }, { t: 'time', c: 'x' },
+  ])('rejects %j', (msg) => expect(parse(msg)).toBeNull())
+
+  test('rejects broken JSON, binary, and oversized input', () => {
+    expect(parseClientMsg('{')).toBeNull()
+    expect(parseClientMsg(new ArrayBuffer(4))).toBeNull()
+    expect(parseClientMsg(JSON.stringify({ t: 'say', n: 0, pad: 'x'.repeat(513) }))).toBeNull()
+  })
+
+  test('pulls a destination back onto the deck', () => {
+    expect(parse({ t: 'move', to: { x: 500, z: 3 } })).toEqual({ t: 'move', to: { x: 11.5, z: 3 } })
+  })
+
+  test('drops unknown fields', () => {
+    expect(parse({ t: 'say', n: 1, admin: true })).toEqual({ t: 'say', n: 1 })
+  })
+})
+
+describe('room codes', () => {
+  test('are well formed and do not repeat', () => {
+    const codes = Array.from({ length: 1000 }, newRoomCode)
+    expect(codes.every((c) => roomFromPath(`/r/${c}`) === c)).toBe(true)
+    expect(new Set(codes).size).toBe(1000)
+  })
+
+  test.each(['/r/abcdefgh234', '/r/ABCDEFGH2345', '/r/abcdefgh2345x', '/r/abcdefgh2345/x', '/', '/r/'])(
+    'rejects %s', (path) => expect(roomFromPath(path)).toBeNull())
+})
