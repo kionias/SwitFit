@@ -14,7 +14,11 @@ export const SAYINGS: readonly string[] = [
 export type Item = { style: number; color: string }
 export type Look = { gender: 'm' | 'f'; suit: Item; cap: Item; goggles: Item; fins: { color: string; tip: string } }
 /** Clothes for the gym or yoga; `feet` are shoes in one and socks in the other. Not part of `Look`, or joining would exceed MAX_MESSAGE. */
-export type Outfit = { top: Item; feet: Item; band: Item }
+export type Outfit = { top: Item; bottom: Item; feet: Item; band: Item }
+/** `band.style` of somebody without a headband. */
+export const NO_BAND = STYLES
+/** For outfits from before trousers could be chosen. */
+export const PLAIN_BOTTOM: Item = { style: 0, color: '#43505c' }
 export type Player = { id: string; name: string; look: Look; area: Area; act: Act; wear?: Partial<Record<HallArea, Outfit>> }
 export type ClientMsg =
   | { t: 'join'; name: string; look: Look; clientId: string }
@@ -55,8 +59,8 @@ const isIndex = (v: unknown, size: number): v is number => Number.isInteger(v) &
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
 const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v)
-const parseItem = (v: any): Item | null =>
-  isIndex(v?.style, STYLES) && isColor(v.color) ? { style: v.style, color: v.color } : null
+const parseItem = (v: any, styles = STYLES): Item | null =>
+  isIndex(v?.style, styles) && isColor(v.color) ? { style: v.style, color: v.color } : null
 
 export function parseLook(v: any): Look | null {
   const [suit, cap, goggles] = [parseItem(v?.suit), parseItem(v?.cap), parseItem(v?.goggles)]
@@ -65,8 +69,8 @@ export function parseLook(v: any): Look | null {
 }
 
 export function parseOutfit(v: any): Outfit | null {
-  const [top, feet, band] = [parseItem(v?.top), parseItem(v?.feet), parseItem(v?.band)]
-  return top && feet && band && { top, feet, band }
+  const [top, bottom, feet, band] = [parseItem(v?.top), v?.bottom === undefined ? PLAIN_BOTTOM : parseItem(v.bottom), parseItem(v?.feet), parseItem(v?.band, NO_BAND + 1)]
+  return top && bottom && feet && band && { top, bottom, feet, band }
 }
 
 export function parseClientMsg(raw: unknown): ClientMsg | null {

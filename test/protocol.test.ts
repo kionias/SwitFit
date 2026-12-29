@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { COUNT, MAX_MESSAGE, SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, roomFromPath } from '../shared/protocol'
+import { COUNT, MAX_MESSAGE, NO_BAND, PLAIN_BOTTOM, SAYINGS, cleanName, newRoomCode, parseClientMsg, parseLook, parseOutfit, roomFromPath } from '../shared/protocol'
 
 const clientId = '3f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3d'
 const item = (style: number, color = '#12abef') => ({ style, color })
 const look = { gender: 'f', suit: item(2), cap: item(0), goggles: item(1), fins: { color: '#c62f9b', tip: '#ffffff' } }
 const join = { t: 'join', name: '민지', look, clientId }
-const outfit = { top: item(0), feet: item(1), band: item(2) }
+const outfit = { top: item(0), bottom: item(1), feet: item(1), band: item(2) }
 const parse = (v: unknown) => parseClientMsg(JSON.stringify(v))
 
 describe('cleanName', () => {
@@ -48,7 +48,7 @@ describe('parseClientMsg', () => {
     { t: 'look', look: { ...look, gender: 'x' } }, { t: 'look', look: { ...look, cap: item(3) } },
     { t: 'look', look: { ...look, suit: item(0, 'red') } }, { t: 'look', look: { ...look, suit: item(0, '#fff;x') } },
     { t: 'look', look: { ...look, goggles: undefined } }, { t: 'look', look: { ...look, fins: undefined } }, { t: 'look', look: { ...look, fins: { color: '#c62f9b', tip: 'white' } } }, { t: 'go', area: 'roof' }, { t: 'go' }, { t: 'go', area: 'toString' },
-    { t: 'wear', area: 'pool', outfit }, { t: 'wear', area: 'gym' }, { t: 'wear', area: 'gym', outfit: { ...outfit, feet: item(3) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, band: item(0, 'red') } },
+    { t: 'wear', area: 'pool', outfit }, { t: 'wear', area: 'gym' }, { t: 'wear', area: 'gym', outfit: { ...outfit, feet: item(3) } }, { t: 'wear', area: 'gym', outfit: { ...outfit, band: item(NO_BAND + 1) } }, { t: 'wear', area: 'gym', outfit: { ...outfit, bottom: item(3) } }, { t: 'wear', area: 'yoga', outfit: { ...outfit, band: item(0, 'red') } },
     { t: 'use' }, { t: 'use', n: -1 }, { t: 'use', n: COUNT }, { t: 'use', n: 1.5 }, { t: 'use', n: '1' },
     { t: 'swim', lane: 0, stroke: 'fly', dive: 1 }, { t: 'gear', on: true }, { t: 'gear', gear: 'board', on: 'yes' }, { t: 'gear', gear: 'jetpack', on: true }, { t: 'throw' }, { t: 'throw', to: { x: 'a', z: 2 } },
     { t: 'move', to: { x: null, z: 0 } }, { t: 'move', to: { x: '1', z: 0 } }, { t: 'move' },
@@ -98,4 +98,14 @@ describe('room codes', () => {
 
   test.each(['/r/abcdefgh234', '/r/ABCDEFGH2345', '/r/abcdefgh2345x', '/r/abcdefgh2345/x', '/', '/r/'])(
     'rejects %s', (path) => expect(roomFromPath(path)).toBeNull())
+})
+
+test('the headband can be left off', () => {
+  const bare = { ...outfit, band: item(NO_BAND) }
+  expect(parseClientMsg(JSON.stringify({ t: 'wear', area: 'yoga', outfit: bare }))).toEqual({ t: 'wear', area: 'yoga', outfit: bare })
+})
+
+test('an outfit saved before trousers could be chosen keeps everything else', () => {
+  const { bottom: _, ...old } = outfit
+  expect(parseOutfit(old)).toEqual({ ...old, bottom: PLAIN_BOTTOM })
 })

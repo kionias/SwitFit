@@ -52,6 +52,12 @@ const THROW_MAX = 12
 /** The plaza is a circle around the fountain, both centred on 0,0. */
 export const PLAZA_R = 14.5
 export const FOUNTAIN_R = 3.4
+/** Benches round the fountain: where, and the direction they stand in, in radians from +z. */
+export const BENCHES = [0.66, -0.66, 2, -2].map((a) => ({ x: Math.sin(a) * 8.8, z: Math.cos(a) * 8.8, a }))
+/** Three seats on each bench, near its front edge, looking at the fountain. */
+export const SEATS = BENCHES.flatMap(({ a }) => [-0.75, 0, 0.75].map((side) => ({
+  x: Math.sin(a) * (8.8 - 0.24) + Math.cos(a) * side, z: Math.cos(a) * (8.8 - 0.24) - Math.sin(a) * side, heading: a + Math.PI,
+})))
 export const POOL_DOOR: Point = { x: 0, z: 13.2 }
 /** Directions from the fountain to the two smaller buildings, in radians from +z. */
 export const HALL_ANGLE: Record<HallArea, number> = { gym: 1.32, yoga: -1.32 }
@@ -237,8 +243,11 @@ export function sample(act: Act, now: number): Pose {
   if (act.k === 'move') {
     const ms = moveMs(act)
     const round = detour(act)
-    if (round) return walkRound(act, round, (now - act.t0) / ms)
-    if (act.plaza) return { ...along(act.from, act.to, ms === 0 ? 1 : (now - act.t0) / ms), inWater: false }
+    if (round || act.plaza) {
+      const k = ms === 0 ? 1 : (now - act.t0) / ms
+      const pose = round ? walkRound(act, round, k) : { ...along(act.from, act.to, k), inWater: false }
+      return pose.moving || act.use === undefined ? pose : { ...pose, heading: SEATS[act.use].heading }
+    }
     const pose = walkPath(route(act) ?? [act.from, act.to], ms === 0 ? 1 : (now - act.t0) / ms)
     if (!act.room) return pose
     // Machines face the aisle in front of them, mats the teacher.
@@ -297,9 +306,9 @@ export function startMove(prev: Act, to: Point, now: number, area: Area = 'pool'
   return area === 'plaza' ? { k: 'move', from, to: clampPlaza(to), t0: now, plaza: true } : { k: 'move', from, to: clampPoint(to), t0: now, ...worn(prev) }
 }
 
-/** Walk to a machine or mat and start exercise or pose `use` there. */
-export const startUse = (prev: Act, room: HallArea, use: number, spot: Point, now: number): MoveAct =>
-  ({ k: 'move', from: pointAt(prev, now), to: spot, t0: now, room, use })
+/** Walk to a machine or mat and start exercise or pose `use` there, or to seat `use` in the plaza. */
+export const startUse = (prev: Act, area: HallArea | 'plaza', use: number, { x, z }: Point, now: number): MoveAct =>
+  ({ k: 'move', from: pointAt(prev, now), to: { x, z }, t0: now, ...(area === 'plaza' ? { plaza: true } : { room: area }), use })
 
 const ashore = (prev: Act, from: Point, now: number): { ashore?: true } =>
   !inPool(from) || (prev.k === 'swim' && prev.ashore && now < prev.t0 + prev.enterMs) ? { ashore: true } : {}

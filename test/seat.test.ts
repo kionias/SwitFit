@@ -1,0 +1,31 @@
+import { expect, test } from 'vitest'
+import { FOUNTAIN_R, type MoveAct, PLAZA_R, SEATS, moveMs, sample, startMove, startUse } from '../shared/motion'
+
+const at = { k: 'move', from: { x: 0, z: -7 }, to: { x: 0, z: -7 }, t0: 0, plaza: true } satisfies MoveAct
+
+test('twelve seats in the plaza, wide enough apart for a friend each', () => {
+  expect(SEATS).toHaveLength(12)
+  SEATS.forEach((s, i) => {
+    expect(Math.hypot(s.x, s.z)).toBeGreaterThan(FOUNTAIN_R + 1)
+    expect(Math.hypot(s.x, s.z)).toBeLessThan(PLAZA_R)
+    for (const o of SEATS.slice(i + 1)) expect(Math.hypot(s.x - o.x, s.z - o.z)).toBeGreaterThan(0.6)
+  })
+})
+
+test('walks to a seat and then looks towards the fountain', () => {
+  SEATS.forEach((seat, n) => {
+    const act = startUse(at, 'plaza', n, seat, 1000)
+    expect(act).toMatchObject({ plaza: true, use: n })
+    expect(sample(act, 1000 + moveMs(act) / 2).moving).toBe(true)
+    const { x, z, moving, heading } = sample(act, 1000 + moveMs(act) + 1)
+    expect(moving).toBe(false)
+    expect(Math.hypot(x - seat.x, z - seat.z)).toBeCloseTo(0)
+    // A step ahead is closer to the fountain.
+    expect(Math.hypot(x + Math.sin(heading), z + Math.cos(heading))).toBeLessThan(Math.hypot(x, z) - 0.9)
+  })
+})
+
+test('walking on leaves the seat', () => {
+  const act = startUse(at, 'plaza', 0, SEATS[0], 0)
+  expect(startMove(act, { x: 0, z: 6 }, 1e6, 'plaza').use).toBeUndefined()
+})

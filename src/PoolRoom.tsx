@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Act, type Area, DOORS, LANES, POOL, type Point, REACH, type Stroke, ballAt, isHall, moveMs, sample } from '../shared/motion'
+import { type Act, type Area, DOORS, LANES, POOL, type Point, REACH, SEATS, type Stroke, ballAt, isHall, moveMs, sample } from '../shared/motion'
 import { COUNT, type ErrorCode, type Player } from '../shared/protocol'
 import { HallLockerPanel, LockerPanel, ShowerPanel } from './Dressing'
 import { Hud } from './Hud'
@@ -19,7 +19,7 @@ const ERRORS: Record<ErrorCode, string> = {
   'lane-full': '이 레인은 가득 찼어요. 다른 레인을 골라 주세요.',
   'not-swimming': '친구가 지금은 헤엄치고 있지 않아요.',
   'wrong-place': '여기에서는 할 수 없어요.',
-  busy: '친구가 쓰고 있는 기구예요. 친구가 내려오면 쓸 수 있어요.',
+  busy: '친구가 먼저 쓰고 있어요. 친구가 비키면 쓸 수 있어요.',
   'too-far': '공을 잡지 못했어요. 가까이 가서 다시 눌러 주세요.',
 }
 const today = () => new Date().toLocaleDateString('sv-SE')
@@ -215,6 +215,22 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
   const teaching = lessonDone ? `${asked} 완료! 잘했어요 👏` : `${me ? `${me.name}님, ` : ''}${asked} 해 볼까요?`
   useEffect(() => { if (asked) sound.speak(lessonDone ? '잘했어요!' : `${asked}, 해 볼까요?`) }, [asked, lessonDone, sound])
   const use = useCallback((n: number) => conn?.send({ t: 'use', n }), [conn])
+  const seat = area === 'plaza' && act?.k === 'move' ? act.use : undefined
+  /** The free seat closest to where I tapped, or to me. */
+  const sit = (near?: Point) => {
+    if (!conn || !me) return
+    const p = near ?? sample(me.act, conn.now())
+    const taken = [...state!.players.values()].flatMap((f) => (f.id !== me.id && f.area === 'plaza' && f.act.k === 'move' && f.act.use !== undefined ? [f.act.use] : []))
+    const far = (n: number) => Math.hypot(SEATS[n].x - p.x, SEATS[n].z - p.z)
+    const [n] = SEATS.map((_, i) => i).filter((i) => !taken.includes(i)).sort((a, b) => far(a) - far(b))
+    if (n === undefined) setNotice('빈자리가 없어요. 친구가 일어나면 앉을 수 있어요.')
+    else if (n !== seat) use(n)
+  }
+  const stand = () => {
+    if (seat === undefined) return
+    const { x, z, heading } = SEATS[seat]
+    move({ x: x + Math.sin(heading) * 0.9, z: z + Math.cos(heading) * 0.9 })
+  }
   const spoken = area === 'pool' ? orderText(order) : ''
   useEffect(() => { if (spoken) sound.speak(`${spoken.replace(/m$/, '미터')} 갈게요!`) }, [spoken, order.slot, sound])
 
@@ -235,7 +251,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
           if (holding && p) conn.send({ t: 'throw', to: { x: sample(p.act, conn.now()).x, z: sample(p.act, conn.now()).z } })
           else setPicked(id)
         }}
-        onBlock={dive} onBoard={() => conn.send({ t: 'gear', gear: 'board', on: !act?.board })} onBall={fetchBall} onUse={use} />}
+        onBlock={dive} onBoard={() => conn.send({ t: 'gear', gear: 'board', on: !act?.board })} onBall={fetchBall} onUse={use} onSit={sit} />}
       {area === 'locker' && (
         <LockerPanel look={look} onChange={setLook} onBack={() => go('plaza')} onDone={() => {
           conn?.send({ t: 'look', look })
@@ -255,7 +271,7 @@ export default function PoolRoom({ room, profile }: { room: string; profile: Pro
       })()}
       {area === 'shower' && <ShowerPanel wash={wash} onWater={(on) => sound.shower(on)} onBack={() => go('locker')} onDone={() => go('pool')} />}
       <Hud
-        state={state} me={me} area={area} holding={holding} coach={hall && lesson ? `${asked} · ${doneText(hall, lesson)}` : `${orderText(order)} · ${done ? '완료 👏' : `${Math.floor(meters)}m 했어요`}`} goal={goal} onUse={use} stroke={stroke} notice={notice} recorder={recorder} sound={sound}
+        state={state} me={me} area={area} holding={holding} coach={hall && lesson ? `${asked} · ${doneText(hall, lesson)}` : `${orderText(order)} · ${done ? '완료 👏' : `${Math.floor(meters)}m 했어요`}`} goal={goal} onUse={use} seated={seat !== undefined} onSit={() => (seat === undefined ? sit() : stand())} stroke={stroke} notice={notice} recorder={recorder} sound={sound}
         picked={picked} onPicked={setPicked} say={say}
         onStroke={(s) => { setStroke(s); if (me?.act.k === 'swim') swim(me.act.lane, s) }}
         onRest={() => { if (me && conn) move(sample(me.act, conn.now())) }}

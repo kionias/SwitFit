@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useState } from 'react'
 import type { HallArea } from '../shared/motion'
-import type { Look, Outfit } from '../shared/protocol'
+import { type Look, NO_BAND, type Outfit } from '../shared/protocol'
 import { PRESETS } from './colors'
 import { type Part, type Wash, scrub, toggleWater, washAt } from './shower'
 
@@ -57,8 +57,8 @@ export function LockerPanel({ look, onChange, onDone, onBack }: LockerProps) {
 }
 
 const HALL_TABS: Record<HallArea, [keyof Outfit, string, string[]][]> = {
-  gym: [['top', '👕 옷', ['민소매', '반팔', '후드']], ['feet', '👟 신발', ['러닝화', '하이탑', '단화']], ['band', '🎀 머리띠', ['얇은', '넓은', '리본']]],
-  yoga: [['top', '🧘 옷', ['민소매', '반팔', '긴소매']], ['feet', '🧦 양말', ['발목', '긴', '발가락']], ['band', '🎀 머리띠', ['얇은', '넓은', '리본']]],
+  gym: [['top', '👕 옷', ['민소매', '반팔', '후드']], ['bottom', '🩳 바지', ['반바지', '조거', '레깅스']], ['feet', '👟 신발', ['러닝화', '하이탑', '단화']], ['band', '🎀 머리띠', ['얇은', '넓은', '리본', '없음']]],
+  yoga: [['top', '🧘 옷', ['민소매', '반팔', '랩 긴소매']], ['bottom', '👖 바지', ['레깅스', '와이드', '하렘']], ['feet', '🧦 양말', ['발목', '긴', '발가락']], ['band', '🎀 머리띠', ['얇은', '넓은', '리본', '없음']]],
 }
 
 export function HallLockerPanel({ hall, outfit, onChange, onDone, onBack }: { hall: HallArea; outfit: Outfit; onChange: (o: Outfit) => void; onDone: () => void; onBack: () => void }) {
@@ -81,7 +81,7 @@ export function HallLockerPanel({ hall, outfit, onChange, onDone, onBack }: { ha
           ))}
         </div>
       </fieldset>
-      <ColorField label={`${label} 색상`} name={`${tab}-color`} value={outfit[tab].color} onChange={(color) => change({ color })} />
+      {!(tab === 'band' && outfit.band.style === NO_BAND) && <ColorField label={`${label} 색상`} name={`${tab}-color`} value={outfit[tab].color} onChange={(color) => change({ color })} />}
       <div className="next"><button onClick={onBack}>← 광장</button><button className="accent" onClick={onDone}>다 골랐어요 →</button></div>
     </section>
   )

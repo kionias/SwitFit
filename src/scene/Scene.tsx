@@ -7,6 +7,7 @@ import { type Act, type Area, type HallArea, type Point, isHall, sample } from '
 import { type Look, type Outfit, type Player, SAYINGS } from '../../shared/protocol'
 import type { RoomState } from '../net'
 import type { Wash } from '../shower'
+import { faceFor } from '../street'
 import { Ball } from './Ball'
 import { calm, focus } from './kit'
 import { Gym, Yoga } from './Halls'
@@ -194,11 +195,12 @@ type Props = {
   onBoard?: () => void
   onBall?: () => void
   onUse?: (n: number) => void
+  onSit?: (near: Point) => void
 }
 
-export default function Scene({ room, area = 'plaza', now, look, wash, warned, order, outfits, goal = 0, onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse }: Props) {
-  const latest = useRef({ onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse })
-  latest.current = { onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse }
+export default function Scene({ room, area = 'plaza', now, look, wash, warned, order, outfits, goal = 0, onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit }: Props) {
+  const latest = useRef({ onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit })
+  latest.current = { onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit }
   // Never change, so the room's once-a-second refresh does not rebuild every person and building.
   const [on] = useState(() => ({
     lane: (lane: number, at: Point) => latest.current.onLane?.(lane, at),
@@ -208,19 +210,21 @@ export default function Scene({ room, area = 'plaza', now, look, wash, warned, o
     board: () => latest.current.onBoard?.(),
     ball: () => latest.current.onBall?.(),
     use: (n: number) => latest.current.onUse?.(n),
+    sit: (near: Point) => latest.current.onSit?.(near),
   }))
   const shared = area === 'plaza' || area === 'pool' || isHall(area)
   const players = room && shared ? [...room.players.values()].filter((p) => p.area === area) : []
   const me = room?.selfId ? room.players.get(room.selfId) : undefined
+  const face = me && faceFor(me.id)
   const ball = room?.ball
   const tags = useRef(new Map<string, HTMLElement>())
   const tag = useCallback((id: string) => tags.current.get(id), [])
   const place: Record<Area, () => ReactNode> = {
-    plaza: () => <Plaza onFloor={on.floor} />,
-    locker: () => look && <Locker look={look} />,
-    shower: () => look && wash && <Shower look={look} wash={wash} />,
-    'gym-locker': () => look && <Locker look={look} hall="gym" outfit={outfits?.gym} />,
-    'yoga-locker': () => look && <Locker look={look} hall="yoga" outfit={outfits?.yoga} />,
+    plaza: () => <Plaza onFloor={on.floor} onSit={on.sit} />,
+    locker: () => look && <Locker look={look} face={face} />,
+    shower: () => look && wash && <Shower look={look} face={face} wash={wash} />,
+    'gym-locker': () => look && <Locker look={look} face={face} hall="gym" outfit={outfits?.gym} />,
+    'yoga-locker': () => look && <Locker look={look} face={face} hall="yoga" outfit={outfits?.yoga} />,
     gym: () => room && <Gym players={room.players} now={now} goal={goal} tag={tag} onFloor={on.floor} onUse={on.use} />,
     yoga: () => <Yoga now={now} goal={goal} tag={tag} onFloor={on.floor} />,
     pool: () => <Pool onLane={on.lane} onFloor={on.floor} onBlock={on.block} onBoard={on.board} />,

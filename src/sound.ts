@@ -1,4 +1,4 @@
-import type { Area } from '../shared/motion'
+import type { Area, HallArea } from '../shared/motion'
 
 const KEY = 'swim-pool.muted'
 
@@ -18,7 +18,11 @@ function seamless(ctx: AudioContext, clip: AudioBuffer): AudioBuffer {
   return loop
 }
 
-/** Pool ambience plus a splash. Every failure is silent on purpose: swimming must work without sound. */
+/** Loudness inside each hall, and the length of one round: 64 beats at 126 and 56 a minute. The locker room hears it through the door. */
+const MUSIC: Record<HallArea, { loud: number; seconds: number }> = { gym: { loud: 0.45, seconds: 64 * 60 / 126 }, yoga: { loud: 0.7, seconds: 64 * 60 / 56 } }
+const THROUGH_DOOR = 0.3
+
+/** Pool ambience, music for the halls, and a splash. Every failure is silent on purpose: swimming must work without sound. */
 export function createSound() {
   let ctx: AudioContext | null = null
   let out: GainNode | null = null
@@ -31,6 +35,9 @@ export function createSound() {
   /** One recorded pull through the water, about a second long. */
   let pull: AudioBuffer | null = null
   let arm = 1
+  let where: Area = 'plaza'
+  /** Loaded on the first visit to a hall. */
+  const songs: Partial<Record<HallArea, GainNode>> = {}
   try {
     muted = localStorage.getItem(KEY) === '1'
   } catch {
@@ -48,6 +55,33 @@ export function createSound() {
     if (!ctx) return
     pool?.gain.setTargetAtTime(pools, ctx.currentTime, 0.25)
     water?.gain.setTargetAtTime(waters, ctx.currentTime, 0.25)
+  }
+  const load = async (url: string) => {
+    const r = await fetch(url)
+    if (!r.ok) throw new Error(String(r.status))
+    return ctx?.decodeAudioData(await r.arrayBuffer())
+  }
+  const tune = () => {
+    if (!ctx || !out) return
+    const hall = where.startsWith('gym') ? 'gym' : where.startsWith('yoga') ? 'yoga' : null
+    if (hall && !songs[hall]) {
+      const audio = ctx
+      const gain = songs[hall] = audio.createGain()
+      gain.gain.value = 0
+      gain.connect(out)
+      load(`/audio/${hall}.mp3`).then((song) => {
+        if (!song || audio.state === 'closed') return
+        const src = audio.createBufferSource()
+        src.buffer = song
+        src.loop = true
+        // The file repeats its start at the end, so any window one round long has no seam.
+        src.loopStart = 1
+        src.loopEnd = 1 + MUSIC[hall].seconds
+        src.connect(gain)
+        src.start()
+      }).catch(() => { delete songs[hall] })
+    }
+    for (const [name, gain] of Object.entries(songs)) gain.gain.setTargetAtTime(name !== hall ? 0 : MUSIC[hall].loud * (where === hall ? 1 : THROUGH_DOOR), ctx.currentTime, 0.5)
   }
   /** The recorded pull or its first `seconds`, never quite the same twice. `side` is -1 (left) to 1 (right). */
   const play = (seconds: number, volume: number, side: number, speed = 1) => {
@@ -119,12 +153,11 @@ export function createSound() {
       soft.Q.value = 0.5
       stream.connect(soft).connect(water).connect(out)
       stream.start()
-      const load = (url: string) => fetch(url)
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-        .then((b) => audio.decodeAudioData(b))
-      load('/audio/stroke.mp3').then((buffer) => { pull = buffer }).catch(() => {})
+      tune()
+      load('/audio/stroke.mp3').then((buffer) => { pull = buffer ?? null }).catch(() => {})
       load('/audio/pool.mp3')
         .then((buffer) => {
+          if (!buffer) return
           const src = audio.createBufferSource()
           src.buffer = seamless(audio, buffer)
           src.loop = true
@@ -144,6 +177,8 @@ export function createSound() {
     },
     /** The background for a place; the shower starts dry. */
     place(area: Area) {
+      where = area
+      tune()
       if (area === 'plaza') mix(0, 0.1)
       else if (area.startsWith('gym') || area.startsWith('yoga')) mix(0, 0)
       else mix(area === 'pool' ? 1 : 0.12, 0)
@@ -199,6 +234,7 @@ export function createSound() {
       document.removeEventListener('click', apply)
       void ctx?.close()
       ctx = null
+      for (const name of ['gym', 'yoga'] as const) delete songs[name]
     },
   }
 }

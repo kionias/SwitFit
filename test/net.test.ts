@@ -248,7 +248,7 @@ test('closing leaves nothing running', () => {
 })
 
 test('someone training returns to the same room, clothes, and machine after a drop', () => {
-  const outfit: Outfit = { top: item, feet: item, band: item }
+  const outfit: Outfit = { top: item, bottom: item, feet: item, band: item }
   last().open()
   welcome()
   conn.send({ t: 'wear', area: 'gym', outfit })

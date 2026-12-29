@@ -25,7 +25,7 @@ function bot(i) {
       if (e.data === 'pong' || JSON.parse(e.data).t !== 'welcome') return
       let round = 0
       const hall = place === 'gym' || place === 'yoga'
-      if (hall) send({ t: 'wear', area: place, outfit: { top: item(i), feet: item(i + 3), band: item(i + 5) } })
+      if (hall) send({ t: 'wear', area: place, outfit: { top: item(i), bottom: item(i + 7), feet: item(i + 3), band: { ...item(i + 5), style: i % 4 } } })
       send({ t: 'go', area: place })
       if (hall) send({ t: 'use', n: i })
       if (place === 'pool' && i % 4 === 1) send({ t: 'gear', gear: 'board', on: true })

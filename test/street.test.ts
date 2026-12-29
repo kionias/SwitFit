@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { streetFor } from '../src/street'
+import { faceFor, streetFor } from '../src/street'
 
 const ids = Array.from({ length: 300 }, () => crypto.randomUUID())
 
@@ -21,4 +21,9 @@ test('top and bottom never have the same colour', () => {
     expect(s.topColor).not.toBe(s.bottomColor)
     expect(s.bottom).not.toBe('skirt')
   }
+})
+
+test('arrivals get one of the four faces, the same on every screen', () => {
+  expect(new Set(ids.map(faceFor))).toEqual(new Set([0, 1, 2, 3]))
+  expect(faceFor(ids[0])).toBe(faceFor(ids[0]))
 })
