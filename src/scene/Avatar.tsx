@@ -1,15 +1,16 @@
-import { type ReactNode, type RefObject, useEffect, useMemo, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  type Bone, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, MathUtils, Matrix4, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Shape, Skeleton, type SkinnedMesh, Sphere, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector2, Vector3,
+  type Bone, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, MathUtils, Matrix4, type Mesh, MeshBasicMaterial, MeshStandardMaterial, type Object3D, Shape, Skeleton, type SkinnedMesh, Sphere, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector2, Vector3,
 } from 'three'
 import type { HallArea } from '../../shared/motion'
 import { type Look, NO_BAND, type Outfit } from '../../shared/protocol'
 import type { Muscle } from '../exercises'
 import type { Street } from '../street'
-import { type Frame, HEAD_Y, type Joint, LIMB_SCALE, LIMBS, headAt, joint, pose } from './figure'
-import { box, canvasTexture, once, painted } from './kit'
+import { type Frame, HEAD_Y, type Joint, LIMB_SCALE, LIMBS, eyesShut, headAt, joint, pose } from './figure'
+import { box, calm, canvasTexture, once, painted } from './kit'
 import { model, part, turned } from './shapes'
-import { textured } from './texture'
+import { printed, textured } from './texture'
 
 const SKIN = '#ffd4b8'
 const HAIR = ['#241d1d', '#2c2423', '#1d1718', '#322827']
@@ -40,13 +41,18 @@ const tube = (r: number, from: number, to: number) => model(
 /** Bones in one arm or leg; the skeleton holds them in the order of `LIMB_NAMES`. */
 const BONES = 4
 /** Ties everything on a limb to its bones by height, so skin and clothes bend together at the elbow or knee. Holds the left and the right one, so a pair is drawn at once. */
-function bendable(kind: keyof typeof LIMBS, g: BufferGeometry): BufferGeometry {
+function bendable(kind: keyof typeof LIMBS, left: BufferGeometry, right = left): BufferGeometry {
+  const first = kind === 'arm' ? 0 : 2 * BONES
+  return model(tied(kind, left, first), tied(kind, right, first + BONES))
+}
+function tied(kind: keyof typeof LIMBS, g: BufferGeometry, from: number): BufferGeometry {
   const { bend, zone, ankle } = LIMBS[kind]
   const { position } = g.attributes
   const bones: number[] = []
   const weights: number[] = []
-  // How far down the limb each bone hands over to the next.
-  const steps = [[bend - 2 * zone, bend], [bend, bend + 2 * zone], [ankle - 0.02, ankle + 0.01]]
+  // How far down the limb each bone hands over to the next; the whole hand belongs to the last one, so it stays round what it holds.
+  const last = ankle - (kind === 'arm' ? 0.06 : 0.02)
+  const steps = [[bend - 2 * zone, bend], [bend, bend + 2 * zone], [last, last + 0.03]]
   for (let i = 0; i < position.count; i++) {
     const down = -position.getY(i)
     const n = steps.findLastIndex(([from]) => down > from)
@@ -54,13 +60,10 @@ function bendable(kind: keyof typeof LIMBS, g: BufferGeometry): BufferGeometry {
     bones.push(Math.max(0, n), n + 1, 0, 0)
     weights.push(1 - k, k, 0, 0)
   }
-  const first = kind === 'arm' ? 0 : 2 * BONES
-  return model(...[first, first + BONES].map((from) => {
-    const one = g.clone()
-    one.setAttribute('skinIndex', new Uint16BufferAttribute(bones.map((b, i) => (i % 4 < 2 ? from + b : 0)), 4))
-    one.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4))
-    return one
-  }))
+  const one = g.clone()
+  one.setAttribute('skinIndex', new Uint16BufferAttribute(bones.map((b, i) => (i % 4 < 2 ? from + b : 0)), 4))
+  one.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4))
+  return one
 }
 const eachBendable = <K extends string>(kind: keyof typeof LIMBS, shapes: Record<K, BufferGeometry>) =>
   Object.fromEntries(Object.entries<BufferGeometry>(shapes).map(([k, g]) => [k, bendable(kind, g)])) as Record<K, BufferGeometry>
@@ -68,6 +71,28 @@ const sides = [-1, 1]
 const pipe = (points: [number, number, number][], radius: number, steps: number) =>
   new TubeGeometry(new CatmullRomCurve3(points.map((p) => new Vector3(...p))), steps, radius, 12)
 const HEAD: [number, number, number] = [0.236, 0.212, 0.218]
+
+/** Four fingers and a thumb: stretched out, or closed round whatever a machine gives to hold. `s` is 1 for the left hand; the thumb is on the inside. */
+const hand = (s: number, closed: boolean) => {
+  const fingers = [-0.036, -0.012, 0.012, 0.036]
+  return closed ? [
+    part(ball, SKIN, { at: [0, -0.252, 0.018], size: [0.047, 0.036, 0.026] }),
+    ...fingers.map((x) => part(new TorusGeometry(0.03, 0.0125, 8, 14, Math.PI * 1.45), SKIN, { at: [x, -0.27, 0.005], turn: [0, Math.PI / 2, Math.PI] })),
+    part(new CapsuleGeometry(0.0135, 0.034, 5, 10), SKIN, { at: [-s * 0.034, -0.252, -0.026], turn: [0, 0, s * 0.9] }),
+  ] : [
+    part(ball, SKIN, { at: [0, -0.256, 0], size: [0.047, 0.036, 0.028] }),
+    ...fingers.map((x, i) => {
+      const long = [0.026, 0.034, 0.034, 0.026][i]
+      return part(new CapsuleGeometry(0.0118, long, 5, 10), SKIN, { at: [x * 1.08, -0.28 - long / 2, -0.003], turn: [0.1, 0, x * 3] })
+    }),
+    part(new CapsuleGeometry(0.0135, 0.03, 5, 10), SKIN, { at: [-s * 0.052, -0.264, 0.004], turn: [0, 0, -s * 0.6] }),
+  ]
+}
+const arm = (s: number, closed: boolean) => model(part(new CapsuleGeometry(0.046, 0.185, 6, 14, 10), SKIN, { at: [0, -0.1025, 0] }), ...hand(s, closed))
+const bare = (closed: boolean) => model(
+  bendable('arm', arm(1, closed), arm(-1, closed)),
+  bendable('leg', model(part(new CapsuleGeometry(0.06, 0.2, 6, 14, 10), SKIN, { at: [0, -0.13, 0] }), part(ball, SKIN, { at: [0, -0.29, 0.035], size: [0.057, 0.042, 0.092] }))),
+)
 
 // Shared by everyone, so thirty friends cost draw calls but only one set of buffers.
 /** Half the width of a short training fin at `z` metres from the ankle. */
@@ -117,7 +142,7 @@ const geo = {
   face: new SphereGeometry(1.006, 40, 30, Math.PI / 2 - 1, 2, Math.PI / 2 - 0.8, 1.6).scale(...HEAD),
   torso: model(part(lathe(PROFILE), SKIN), part(ball, SKIN, { at: [0, 0.165, 0], size: [0.115, 0.06, 0.09] })),
   /** Arms and legs of bare skin. */
-  limbs: model(bendable('arm', model(part(new CapsuleGeometry(0.046, 0.2, 6, 14, 10), SKIN, { at: [0, -0.11, 0] }), part(ball, SKIN, { at: [0, -0.265, 0.005], size: [0.05, 0.058, 0.04] }))), bendable('leg', model(part(new CapsuleGeometry(0.06, 0.2, 6, 14, 10), SKIN, { at: [0, -0.13, 0] }), part(ball, SKIN, { at: [0, -0.29, 0.035], size: [0.057, 0.042, 0.092] })))),
+  limbs: { open: bare(false), closed: bare(true) },
   /** A swimmer's front snorkel: up the middle of the face, over the forehead, and back over the head. */
   snorkel: model(
     part(pipe([[0, -0.085, 0.225], [0, -0.115, 0.27], [0, -0.07, 0.31], [0, 0.04, 0.318], [0, 0.15, 0.285], [0, 0.25, 0.2], [0, 0.32, 0.08], [0, 0.37, -0.08], [0, 0.41, -0.22]], 0.021, 48), '#ffffff'),
@@ -184,7 +209,10 @@ const skirt = model(
   part(new CylinderGeometry(0.15, 0.225, 0.2, 14, 1), '#ffffff', { at: [0, -0.245, 0] }),
   hoop(0.224, -0.343, '#dcdcdc'),
 )
-const legs = eachBendable('leg', { short: tube(0.071, 0.0, 0.1), knee: tube(0.07, 0.0, 0.2) })
+const legs = eachBendable('leg', {
+  short: tube(0.071, 0.0, 0.1), knee: tube(0.07, 0.0, 0.2), long: tube(0.068, 0.0, 0.25),
+  loose: model(part(new CylinderGeometry(0.082, 0.1, 0.15, 20, 6), '#ffffff', { at: [0, -0.06, 0] }), rounded(0.082), hoop(0.099, -0.132)),
+})
 const arms = eachBendable('arm', { short: tube(0.057, -0.03, 0.1), long: tube(0.055, -0.03, 0.225) })
 
 const sole = (y: number, h: number, hex: string) => part(new CylinderGeometry(1, 0.96, h, 28), hex, { at: [0, y, 0.04], size: [0.071, 1, 0.118] })
@@ -307,11 +335,29 @@ export const glowingFar = new MeshBasicMaterial({ color: '#ff3a1f', transparent:
 type GlowProps = { muscles?: readonly Muscle[]; mine?: boolean }
 const Glow = ({ muscles, mine, on }: GlowProps & { on: string }) =>
   muscles?.filter((m) => GLOW[m].on === on).map((m) => <mesh key={m} geometry={GLOW[m].shape} material={mine ? glowing : glowingFar} renderOrder={5} />)
-type Cut = { body: keyof typeof garment; leg?: keyof typeof legs; arm?: keyof typeof arms }
+/** Shorts and a skirt worn over a top or another suit. */
+const waist = [
+  part(lathe([...PROFILE.slice(0, 4), [0.148, -0.01]], 0.016), '#ffffff'), hoop(0.164, -0.012, TRIM, 0.011),
+  ...sides.map((s) => part(new CapsuleGeometry(0.0055, 0.045, 4, 8), '#f4f4f4', { at: [s * 0.014, -0.045, 0.17], turn: [0, 0, s * 0.3] })),
+]
+const lowers = {
+  brief: garment.lower,
+  shorts: model(...waist),
+  skirt: model(...waist, part(new CylinderGeometry(0.166, 0.215, 0.16, 24, 3), '#ffffff', { at: [0, -0.175, 0] }), hoop(0.214, -0.254)),
+}
+const uppers = { suit: garment.suit, full: garment.full, hoodie: tops.hoodie }
+/** `lower` is in the second colour when there is an upper part too. */
+type Cut = { upper?: keyof typeof uppers; lower?: keyof typeof lowers; leg?: keyof typeof legs; arm?: BufferGeometry }
 
 const SUITS: Record<Look['gender'], Cut[]> = {
-  m: [{ body: 'lower', leg: 'short' }, { body: 'lower', leg: 'knee' }, { body: 'full', leg: 'knee' }],
-  f: [{ body: 'suit' }, { body: 'suit', leg: 'knee' }, { body: 'full', leg: 'short', arm: 'long' }],
+  m: [
+    { lower: 'brief', leg: 'short' }, { lower: 'brief', leg: 'knee' }, { upper: 'full', leg: 'knee' }, { lower: 'brief' }, { lower: 'shorts', leg: 'loose' },
+    { upper: 'full', arm: arms.long, lower: 'shorts', leg: 'loose' }, { upper: 'full', lower: 'shorts', leg: 'loose' }, { upper: 'full', arm: arms.long, lower: 'shorts', leg: 'long' },
+  ],
+  f: [
+    { upper: 'suit' }, { upper: 'suit', leg: 'knee' }, { upper: 'full', leg: 'short', arm: arms.long }, { upper: 'suit', lower: 'shorts', leg: 'loose' }, { upper: 'suit', lower: 'shorts', leg: 'long' },
+    { upper: 'suit', lower: 'skirt', leg: 'long' }, { upper: 'full', arm: arms.long, lower: 'shorts', leg: 'loose' }, { upper: 'hoodie', arm: sleeves.hoodie, lower: 'shorts', leg: 'loose' },
+  ],
 }
 
 /**
@@ -381,7 +427,7 @@ const hair = {
 }
 
 type Face = {
-  /** Half the width of an eye, its height above and below the corners, and how far the outer corner drops; no height is an eye closed in a smile. */
+  /** Half the width of an eye, its height above and below the corners, and how far the outer corner drops. */
   eye: [wide: number, up: number, down: number, drop: number]
   iris: string
   /** Height over the eye, how much the outer end drops, and the arch between. */
@@ -394,19 +440,20 @@ const LOOKS: Record<Look['gender'], Face[]> = {
   m: [
     { eye: [76, 54, 44, 0], iris: '#5b3d2f', brow: [96, 2, 8], mouth: 'smile' },
     { eye: [86, 36, 30, -20], iris: '#3a3236', brow: [74, -20, 2], mouth: 'smirk' },
-    { eye: [78, 0, 0, 0], iris: '#3a2620', brow: [104, 6, 20], mouth: 'laugh', mark: 'dimples' },
+    { eye: [82, 50, 26, 4], iris: '#4a3026', brow: [104, 6, 20], mouth: 'laugh', mark: 'dimples' },
     { eye: [78, 40, 44, 18], iris: '#7a5230', brow: [92, 24, 6], mouth: 'small', mark: 'freckles' },
   ],
   f: [
     { eye: [100, 90, 74, 0], iris: '#6b4a3a', brow: [142, 6, 26], mouth: 'smile' },
     { eye: [108, 68, 52, -30], iris: '#4a4038', brow: [124, -16, 24], mouth: 'smirk', mark: 'mole' },
-    { eye: [92, 0, 0, 0], iris: '#3a2620', brow: [138, 8, 30], mouth: 'laugh', mark: 'dimples' },
+    { eye: [98, 84, 46, 4], iris: '#5a3a2c', brow: [138, 8, 30], mouth: 'laugh', mark: 'dimples' },
     { eye: [98, 72, 74, 22], iris: '#8a5f38', brow: [138, 24, 22], mouth: 'small', mark: 'freckles' },
   ],
 }
 
-/** Eyes, brows, and mouth. The canvas spans 2 rad by 1.6 rad of the head. */
-const drawFace = (girl: boolean, { eye: [w, up, down, drop], iris: tint, brow: [lift, browDrop, arch], mouth, mark }: Face) => canvasTexture(1024, 820, (g) => {
+/** Eyes, brows, and mouth. The canvas spans 2 rad by 1.6 rad of the head. Closed eyes show only for a moment, so half the detail will do. */
+const drawFace = (girl: boolean, shut: boolean, { eye: [w, up, down, drop], iris: tint, brow: [lift, browDrop, arch], mouth, mark }: Face) => canvasTexture(shut ? 512 : 1024, shut ? 410 : 820, (g) => {
+  if (shut) g.scale(0.5, 0.5)
   const x = (rad: number) => 512 + rad * 512
   const y = (rad: number) => 410 + rad * 512
   const line = (color: string, width: number, path: () => void) => {
@@ -438,7 +485,7 @@ const drawFace = (girl: boolean, { eye: [w, up, down, drop], iris: tint, brow: [
       g.moveTo(inner[0], inner[1] - over)
       g.bezierCurveTo(cx - s * w * 0.7, inner[1] - up * 1.2 - over, cx + s * w * 0.7, outer[1] - up * 1.2 - over, outer[0], outer[1] - over)
     }
-    if (up) {
+    if (!shut) {
       g.save()
       g.beginPath()
       lid()
@@ -467,12 +514,12 @@ const drawFace = (girl: boolean, { eye: [w, up, down, drop], iris: tint, brow: [
       if (girl) line('rgba(214,104,112,0.34)', 20, () => lid(14))
       line('#2a1a18', girl ? 15 : 10, () => lid())
       if (!girl) line('rgba(150,84,64,0.45)', 5, () => { g.moveTo(cx - w * 0.5, cy + down * 0.86 + 6); g.quadraticCurveTo(cx, cy + down + 10, cx + w * 0.5, cy + down * 0.86 + 6) })
-    } else line('#2a1a18', girl ? 17 : 15, () => { g.moveTo(cx - w * 0.86, cy + 22); g.quadraticCurveTo(cx, cy - 74, cx + w * 0.86, cy + 22) })
-    // Three lashes sweeping out from the corner.
-    const corner = up ? outer : [cx + s * w * 0.86, cy + 22] as const
+    } else line('#2a1a18', girl ? 15 : 12, () => { g.moveTo(...inner); g.quadraticCurveTo(cx, cy + 20 + down * 1.1, ...outer) })
+    // Three lashes sweeping out from the corner, up along the open lid or down along the closed one.
     if (girl) for (const [back, height, reach] of [[0, 14, 34], [20, 34, 26], [44, 48, 16]]) {
-      const from = [corner[0] - s * back, corner[1] - back * (up ? up / 66 : 0.8)] as const
-      line('#2a1a18', 9, () => { g.moveTo(...from); g.quadraticCurveTo(from[0] + s * reach * 0.7, from[1] - height * 0.3, from[0] + s * reach, from[1] - height) })
+      const from = [outer[0] - s * back, outer[1] + back * (shut ? down / 110 : -up / 66)] as const
+      const rise = shut ? -height * 0.6 : height
+      line('#2a1a18', 9, () => { g.moveTo(...from); g.quadraticCurveTo(from[0] + s * reach * 0.7, from[1] - rise * 0.3, from[0] + s * reach, from[1] - rise) })
     }
     line(girl ? '#54392f' : '#241816', girl ? 11 : 29, () => {
       const end = cy - lift + browDrop
@@ -530,7 +577,8 @@ const drawFace = (girl: boolean, { eye: [w, up, down, drop], iris: tint, brow: [
 /** Drawn when somebody first wears it. */
 const faces = { m: LOOKS.m.map((f) => faceOnce(false, f)), f: LOOKS.f.map((f) => faceOnce(true, f)) }
 function faceOnce(girl: boolean, f: Face) {
-  return once(() => new MeshStandardMaterial({ map: drawFace(girl, f), transparent: true, roughness: 0.32 }))
+  const drawn = (shut: boolean) => once(() => new MeshStandardMaterial({ map: drawFace(girl, shut, f), transparent: true, roughness: 0.32 }))
+  return { open: drawn(false), shut: drawn(true) }
 }
 
 const cap = model(
@@ -558,23 +606,61 @@ const capDecor: (BufferGeometry | null)[] = [
   })),
 ]
 
-const strap = part(new TorusGeometry(0.246, 0.012, 8, 36, Math.PI * 2 - 1.7), '#ffffff', { at: [0, 0.02, 0], turn: [Math.PI / 2, 0, Math.PI / 2 + 0.85] })
-const goggles = [
-  {
-    frame: model(strap, part(box(0.05, 0.014, 0.014, 0.006), '#ffffff', { at: [0, 0.014, 0.228] }),
-      ...sides.map((s) => part(new TorusGeometry(0.055, 0.016, 8, 24), '#ffffff', { at: [s * 0.079, 0.012, 0.212], turn: [0, s * 0.33, 0] }))),
-    lens: model(...sides.map((s) => part(ball, '#1d3a52', { at: [s * 0.079, 0.012, 0.206], turn: [0, s * 0.33, 0], size: [0.053, 0.053, 0.026] }))),
-  },
-  {
-    frame: model(strap, part(new TorusGeometry(0.246, 0.008, 8, 36, Math.PI * 2 - 1.9), '#ffffff', { at: [0, 0.055, -0.01], turn: [Math.PI / 2 - 0.12, 0, Math.PI / 2 + 0.95] }),
-      part(box(0.05, 0.01, 0.012, 0.004), '#ffffff', { at: [0, 0.016, 0.226] }),
-      ...sides.map((s) => part(new TorusGeometry(0.05, 0.01, 8, 24), '#ffffff', { at: [s * 0.08, 0.014, 0.21], turn: [0, s * 0.4, s * 0.22], size: [1.15, 0.62, 1] }))),
-    lens: model(...sides.map((s) => part(ball, '#c9f0ff', { at: [s * 0.08, 0.014, 0.205], turn: [0, s * 0.4, s * 0.22], size: [0.057, 0.032, 0.026] }))),
-  },
-  {
-    frame: model(strap, part(new TorusGeometry(0.1, 0.02, 10, 32), '#ffffff', { at: [0, 0.016, 0.205], size: [1.36, 0.68, 1] })),
-    lens: model(part(ball, '#3f7f9e', { at: [0, 0.016, 0.182], size: [0.134, 0.066, 0.052] })),
-  },
+const loop = (r: number, thick: number, y: number, z: number, gap: number, tilt = 0) =>
+  part(new TorusGeometry(r, thick, 8, 36, Math.PI * 2 - gap), '#ffffff', { at: [0, y, z], turn: [Math.PI / 2 + tilt, 0, Math.PI / 2 + gap / 2] })
+const strap = model(loop(0.246, 0.012, 0.02, 0, 1.7))
+/** Splits in two behind the head. */
+const twin = model(loop(0.246, 0.009, 0.026, 0, 1.75, -0.13), loop(0.246, 0.009, 0.012, 0, 1.75, 0.1))
+type Size = [number, number, number]
+/** Turns darker and a little purple towards the bottom, like a mirror coating. */
+const shaded = (parts: BufferGeometry[]) => {
+  const g = model(...parts)
+  const { position: p, color: c } = g.attributes
+  for (let i = 0; i < p.count; i++) {
+    const k = MathUtils.clamp((p.getY(i) + 0.03) / 0.08, 0, 1)
+    c.setXYZ(i, 0.62 + 0.38 * k, 0.5 + 0.5 * k, 0.72 + 0.28 * k)
+  }
+  return g
+}
+/** A lens lies at `x` from the nose, turned round the face by `round` and up at the outer end by `up`. */
+const lenses = (x: number, z: number, round: number, up: number, size: Size) =>
+  shaded(sides.map((s) => part(ball, '#ffffff', { at: [s * x, 0.013, z], turn: [0, s * round, s * up], size })))
+const rims = (r: number, tube: number, x: number, z: number, round: number, up: number, size: Size) =>
+  sides.map((s) => part(new TorusGeometry(r, tube, 8, 28), '#ffffff', { at: [s * x, 0.013, z], turn: [0, s * round, s * up], size }))
+const nose = (w: number, h: number, y: number, z: number) => part(box(w, h, 0.014, Math.min(h, 0.014) / 2.2), '#ffffff', { at: [0, y, z] })
+/** Joins the frame to the strap at the temples. */
+const temples = (w: number, h: number) => sides.map((s) => part(box(w, h, 0.016, 0.006), '#ffffff', { at: [s * 0.162, 0.017, 0.158], turn: [0, s * 0.95, 0] }))
+/** An almond with corners, thick in the middle: a lens for each eye, or the rim around it. */
+const facets = (z: number, rim = false) => {
+  const outline = (grow: number) => ([[-0.052, -0.006], [-0.034, -0.03], [0.03, -0.028], [0.072, 0.016], [0.034, 0.034], [-0.036, 0.03]] as const).map(([x, y]) => new Vector2(x * grow, y * grow))
+  const shape = new Shape(outline(rim ? 1.2 : 1))
+  if (rim) shape.holes.push(new Shape(outline(1.08)))
+  return sides.map((s) => {
+    const g = new ExtrudeGeometry(shape, { depth: 0.012, bevelSize: 0.01, bevelThickness: 0.012, bevelSegments: 3 })
+    // Turned round for the other eye.
+    if (s < 0) g.rotateY(Math.PI).translate(0, 0, 0.012)
+    return part(g, '#ffffff', { at: [s * 0.079, 0.012, z], turn: [0, s * 0.42, 0] })
+  })
+}
+/** By `Look.goggles.style`; `tint` is the lens of somebody who did not choose one. */
+const goggles: { frame: BufferGeometry; strap: BufferGeometry; lens: BufferGeometry; tint: string }[] = [
+  // Round.
+  { tint: '#1d3a52', strap, frame: model(nose(0.05, 0.014, 0.014, 0.228), ...rims(0.055, 0.016, 0.079, 0.212, 0.33, 0, [1, 1, 1])), lens: lenses(0.079, 0.206, 0.33, 0, [0.053, 0.053, 0.026]) },
+  // Small racing goggles.
+  { tint: '#c9f0ff', strap: model(strap, loop(0.246, 0.008, 0.055, -0.01, 1.9, -0.12)), frame: model(nose(0.05, 0.01, 0.016, 0.226), ...rims(0.05, 0.01, 0.08, 0.21, 0.4, 0.22, [1.15, 0.62, 1])), lens: lenses(0.08, 0.205, 0.4, 0.22, [0.057, 0.032, 0.026]) },
+  // One wide mask.
+  { tint: '#3f7f9e', strap, frame: model(part(new TorusGeometry(0.1, 0.02, 10, 32), '#ffffff', { at: [0, 0.016, 0.205], size: [1.36, 0.68, 1] })), lens: shaded([part(ball, '#ffffff', { at: [0, 0.016, 0.182], size: [0.134, 0.066, 0.052] })]) },
+  // Slim and swept back.
+  { tint: '#ffb52e', strap: twin, frame: model(nose(0.052, 0.012, 0.014, 0.226), ...rims(0.05, 0.009, 0.084, 0.206, 0.46, 0.12, [1.34, 0.76, 1]), ...temples(0.07, 0.03)), lens: lenses(0.084, 0.2, 0.46, 0.12, [0.066, 0.038, 0.032]) },
+  // A visor wrapping the eyes, for competitions.
+  { tint: '#8f9aa6', strap: twin, frame: model(
+    part(pipe([[-0.17, 0.02, 0.148], [-0.11, 0.054, 0.194], [-0.03, 0.046, 0.228], [0.03, 0.046, 0.228], [0.11, 0.054, 0.194], [0.17, 0.02, 0.148]], 0.0115, 40), '#ffffff'),
+    ...sides.map((s) => part(pipe([[s * 0.17, 0.02, 0.148], [s * 0.12, -0.026, 0.188], [s * 0.06, -0.032, 0.218], [s * 0.018, 0.004, 0.23], [s * 0.014, 0.04, 0.23]], 0.0095, 30), '#ffffff')), ...temples(0.05, 0.034)),
+    lens: lenses(0.078, 0.193, 0.44, 0.06, [0.08, 0.045, 0.036]) },
+  // Lenses with corners.
+  { tint: '#e58bd8', strap: twin, frame: model(nose(0.05, 0.016, 0.018, 0.226), ...facets(0.2, true), ...temples(0.05, 0.026)), lens: shaded(facets(0.205)) },
+  // Big and soft all round.
+  { tint: '#8fd3e6', strap: model(loop(0.25, 0.017, 0.02, 0, 1.75)), frame: model(nose(0.06, 0.03, 0.022, 0.218), ...rims(0.058, 0.018, 0.084, 0.2, 0.42, 0.1, [1.28, 0.92, 1]), ...temples(0.07, 0.05)), lens: lenses(0.084, 0.196, 0.42, 0.1, [0.068, 0.049, 0.03]) },
 ]
 
 const spread = (n: number, place: (i: number) => [number, number, number], size: number) =>
@@ -591,7 +677,6 @@ const mat = {
   // Smooth vinyl that glows a little, like light passing through skin.
   skin: textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.46, emissive: '#ff8a66', emissiveIntensity: 0.06 }), 'skin', 1),
   hair: textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), 'hair', 70),
-  lens: new MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.5 }),
   foam: new MeshStandardMaterial({ color: '#ffffff', emissive: '#8aa0aa', emissiveIntensity: 0.35, roughness: 0.35 }),
 }
 
@@ -613,6 +698,18 @@ type ClothProps = { shape: BufferGeometry; color: string; roughness?: number; bo
 const Cloth = ({ shape, color, roughness = 0.5, bones }: ClothProps) => (
   <Shaped shape={shape} bones={bones}><meshStandardMaterial vertexColors color={color} roughness={roughness} /></Shaped>
 )
+type PrintProps = { shape: BufferGeometry; suit: Look['suit']; /** Of the body or limb it goes round. */ radius: number; bones?: Skeleton }
+function Print({ shape, suit: { color, accent = '#ffffff', pattern }, radius, bones }: PrintProps) {
+  const made = useMemo(() => {
+    const second = new Color()
+    return pattern ? { second, material: printed(new MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), pattern, radius, second) } : null
+  }, [pattern, radius])
+  useEffect(() => () => made?.material.dispose(), [made])
+  if (!made) return <Cloth shape={shape} color={color} bones={bones} />
+  made.material.color.set(color)
+  made.second.set(accent)
+  return <Shaped shape={shape} material={made.material} bones={bones} />
+}
 const Fabric = ({ shape, color, weave = 'knit', bones }: ClothProps & { weave?: 'knit' | 'cord' }) => {
   const [material] = useState(() => textured(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), weave, weave === 'knit' ? 36 : 30))
   useEffect(() => () => material.dispose(), [material])
@@ -674,6 +771,21 @@ function Limb({ name, parts, j, long, muscles, mine, children }: LimbProps) {
   )
 }
 
+function Goggles({ look: { style, color, strap, lens, mirror } }: { look: Look['goggles'] }) {
+  const g = goggles[style]
+  const tint = lens ?? g.tint
+  return (
+    <>
+      <Cloth shape={g.frame} color={color} roughness={0.35} />
+      <Cloth shape={g.strap} color={strap ?? color} roughness={0.35} />
+      <mesh key={`${mirror}`} geometry={g.lens}>
+        {mirror ? <meshStandardMaterial vertexColors color={tint} emissive={tint} emissiveIntensity={0.28} roughness={0.12} metalness={0.35} />
+          : <meshStandardMaterial vertexColors color={tint} roughness={0.05} metalness={0.3} transparent opacity={0.5} />}
+      </mesh>
+    </>
+  )
+}
+
 type AvatarProps = { look: Look; /** From `faceFor`. */ face?: number; parts: RefObject<Parts> } & GlowProps & (
   | { outfit: 'swim' | 'shower'; street?: undefined; active?: undefined }
   | { outfit: 'street'; street: Street; active?: undefined }
@@ -682,13 +794,19 @@ type AvatarProps = { look: Look; /** From `faceFor`. */ face?: number; parts: Re
 /** A friend standing at the origin with feet at -0.5; `parts` lets the owner move the limbs. */
 export function Avatar({ look, face = 0, outfit, parts, street, active, muscles, mine }: AvatarProps) {
   const suit = SUITS[look.gender][look.suit.style]
+  const twoPiece = suit.upper && suit.lower
+  const second = look.suit.accent ?? '#43505c'
   const { joints, bones } = useRig(!!active)
+  const eyes = useRef<Mesh>(null)
+  const [rhythm] = useState(Math.random)
+  const looks = faces[look.gender][face]
+  useFrame(({ clock }) => { if (!calm) eyes.current!.material = eyesShut(clock.elapsedTime, rhythm) ? looks.shut() : looks.open() })
   const set = (key: Part) => (o: Object3D | null) => { parts.current[key] = o }
   const wear = active && { top: HALL_TOPS[outfit][active.top.style], leg: BOTTOMS[outfit][active.bottom.style], shoe: footwear[outfit][active.feet.style] }
   const knitted = wear?.top === 'tee' || wear?.top === 'hoodie'
   const sleeveOf = () => {
     if (street) return <Fabric bones={bones} shape={sleeves[street.top]} color={street.topColor} />
-    if (!wear) return suit.arm && <Cloth bones={bones} shape={arms[suit.arm]} color={look.suit.color} />
+    if (!wear) return suit.arm && <Print bones={bones} shape={suit.arm} suit={look.suit} radius={0.055} />
     if (wear.top === 'tank') return null
     if (wear.top === 'tee' || wear.top === 'hoodie') return <Fabric bones={bones} shape={sleeves[wear.top]} color={active.top.color} />
     return <Cloth bones={bones} shape={wear.top === 'soft' ? sleeves.soft : arms.long} color={active.top.color} roughness={0.75} />
@@ -702,7 +820,7 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
         </>
       )
     }
-    if (!wear) return suit.leg && <Cloth bones={bones} shape={legs[suit.leg]} color={look.suit.color} />
+    if (!wear) return suit.leg && (twoPiece ? <Cloth bones={bones} shape={legs[suit.leg]} color={second} /> : <Print bones={bones} shape={legs[suit.leg]} suit={look.suit} radius={0.07} />)
     return (
       <>
         <Cloth bones={bones} shape={wear.leg} color={active.bottom.color} roughness={0.8} />
@@ -715,14 +833,19 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
     <>
       <mesh geometry={wear ? slimTorso : geo.torso} material={mat.skin} castShadow={!wear} />
       {street ? <><Fabric shape={tops[street.top]} color={street.topColor} /><Fabric weave="cord" shape={street.bottom === 'skirt' ? skirt : garment.lower} color={street.bottomColor} /></>
-        : !wear ? <Cloth shape={garment[suit.body]} color={look.suit.color} /> : (
+        : !wear ? (
+          <>
+            {suit.upper && <Print shape={uppers[suit.upper]} suit={look.suit} radius={0.15} />}
+            {suit.lower && (twoPiece ? <Cloth shape={lowers[suit.lower]} color={second} /> : <Print shape={lowers[suit.lower]} suit={look.suit} radius={0.15} />)}
+          </>
+        ) : (
           <>
             {knitted ? <Fabric shape={hallTops[wear.top]} color={active.top.color} /> : <Cloth shape={hallTops[wear.top]} color={active.top.color} roughness={0.75} />}
             <mesh geometry={hips}><meshStandardMaterial vertexColors color={active.bottom.color} roughness={0.8} /></mesh>
           </>
         )}
       <Glow muscles={muscles} mine={mine} on="trunk" />
-      <Shaped shape={geo.limbs} material={mat.skin} bones={bones} />
+      <Shaped shape={outfit === 'gym' ? geo.limbs.closed : geo.limbs.open} material={mat.skin} bones={bones} />
       {sleeveOf()}
       {legOf()}
       {LIMB_NAMES.map((name) => (
@@ -732,15 +855,14 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
       ))}
       <group position-y={active ? HEAD_Y : 0.44} scale={active ? 1 : 1.24} ref={set('head')}>
         <mesh geometry={geo.head} material={mat.skin} castShadow />
-        <mesh geometry={geo.face} material={faces[look.gender][face]()} />
+        <mesh ref={eyes} geometry={geo.face} material={looks.open()} />
         {outfit === 'swim' ? (
           <>
             <group rotation-x={-0.26} scale={[1.035, 0.96, 0.985]}>
               <Cloth shape={cap} color={look.cap.color} roughness={0.3} />
               {decor && <mesh geometry={decor} material={painted} />}
             </group>
-            <Cloth shape={goggles[look.goggles.style].frame} color={look.goggles.color} roughness={0.35} />
-            <mesh geometry={goggles[look.goggles.style].lens} material={mat.lens} />
+            <Goggles look={look.goggles} />
             <group ref={set('snorkel')} visible={false}><Cloth shape={geo.snorkel} color={look.goggles.color} roughness={0.35} /></group>
           </>
         ) : <mesh geometry={hair[look.gender]} material={mat.hair} castShadow />}

@@ -198,6 +198,8 @@ type Props = {
   onSit?: (near: Point) => void
 }
 
+const said = (what: number | string) => (typeof what === 'string' ? what : SAYINGS[what])
+
 export default function Scene({ room, area = 'plaza', now, look, wash, warned, order, outfits, goal = 0, onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit }: Props) {
   const latest = useRef({ onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit })
   latest.current = { onLane, onFloor, onPick, onBlock, onBoard, onBall, onUse, onSit }
@@ -249,7 +251,8 @@ export default function Scene({ room, area = 'plaza', now, look, wash, warned, o
     <div className="tags">
       {room && (area === 'pool' || isHall(area)) && ([
         ...(area === 'pool' ? [['guard', '안전요원', warned && `삑! ${warned.name}님, 레인을 가로지르면 위험해요!`] as const] : []),
-        ['coach', area === 'yoga' ? '요가 선생님' : '강사님', order] as const,
+        // Two of them everywhere; the first one speaks.
+        ...['coach0', 'coach1'].map((id, i) => [id, area === 'yoga' ? '요가 선생님' : '강사님', i ? null : order] as const),
       ]).map(([id, name, words]) => (
         <div key={id} className="tag tag-staff" ref={(el) => {
           if (el) tags.current.set(id, el)
@@ -264,7 +267,7 @@ export default function Scene({ room, area = 'plaza', now, look, wash, warned, o
           if (el) tags.current.set(p.id, el)
           return () => { tags.current.delete(p.id) }
         }}>
-          {room!.sayings.has(p.id) && <div className="bubble">{SAYINGS[room!.sayings.get(p.id)!]}</div>}
+          {room!.sayings.has(p.id) && <div className="bubble">{said(room!.sayings.get(p.id)!)}</div>}
           {p.name}
         </div>
       ))}

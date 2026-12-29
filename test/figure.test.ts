@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { EXERCISES, exerciseAt } from '../src/exercises'
-import { type Frame, frame, locate, mix } from '../src/scene/figure'
+import { type Frame, eyesShut, frame, locate, mix } from '../src/scene/figure'
 import { YOGA, yogaAt } from '../src/yoga'
 
 const times = Array.from({ length: 25 }, (_, i) => i * 0.25)
@@ -74,4 +74,16 @@ test('blending goes from one movement to the other', () => {
   const [a, b] = [yogaAt(0, 0), yogaAt(5, 0)]
   expect(mix(a, b, 0).map((v) => v.toFixed(6))).toEqual(a.map((v) => v.toFixed(6)))
   expect(mix(a, b, 1).map((v) => v.toFixed(6))).toEqual(b.map((v) => v.toFixed(6)))
+})
+
+test('everyone blinks briefly every few seconds, each in their own rhythm', () => {
+  const frames = Array.from({ length: 60 * 30 }, (_, i) => i / 30)
+  const starts = (seed: number) => frames.filter((t) => eyesShut(t, seed) && !eyesShut(t - 1 / 30, seed))
+  for (const seed of [0, 0.3, 0.7, 0.99]) {
+    const shut = frames.filter((t) => eyesShut(t, seed)).length / frames.length
+    expect(shut).toBeGreaterThan(0.015)
+    expect(shut).toBeLessThan(0.08)
+    expect(starts(seed).length).toBeGreaterThanOrEqual(10)
+  }
+  expect(starts(0.3)).not.toEqual(starts(0.7))
 })

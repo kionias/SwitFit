@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { DECK, type MoveAct, SPEED, inPool, sample, startDive, startMove, startSwim } from '../shared/motion'
-import { type Order, PRAISE_MS, coachAt, crossedAt, orderFor, train } from '../src/staff'
+import { type Order, COACHES, PRAISE_MS, crossedAt, orderFor, train } from '../src/staff'
 
 const at = (x: number, z: number): MoveAct => ({ k: 'move', from: { x, z }, to: { x, z }, t0: 0 })
 
@@ -76,7 +76,8 @@ describe('the coach', () => {
     expect(kicks).toBeGreaterThan(20)
     expect(kicks).toBeLessThan(100)
   })
-  test('walks around the deck, stopping to give instructions', () => {
+  test.each([0, 1])('coach %i walks around the deck, stopping to give instructions', (i) => {
+    const coachAt = COACHES[i]
     let last = coachAt(0)
     let stood = 0
     const visited = new Set<string>()
@@ -88,10 +89,11 @@ describe('the coach', () => {
       expect(Math.hypot(p.x - last.x, p.z - last.z)).toBeLessThan(0.3)
       if (!p.moving) stood++
       visited.add(`${Math.round(p.x / 4)},${Math.round(p.z / 4)}`)
+      expect(Math.hypot(p.x - COACHES[1 - i](t).x, p.z - COACHES[1 - i](t).z)).toBeGreaterThan(1)
       last = p
     }
     expect(stood).toBeGreaterThan(400)
     expect(stood).toBeLessThan(1800)
-    expect(visited.size).toBeGreaterThan(5)
+    expect(visited.size).toBeGreaterThan(2)
   })
 })

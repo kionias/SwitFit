@@ -1,4 +1,4 @@
-import type { MeshStandardMaterial } from 'three'
+import type { Color, MeshStandardMaterial } from 'three'
 
 const COMMON = /* glsl */ `
   varying vec3 vSpot;
@@ -55,5 +55,36 @@ export function textured<T extends MeshStandardMaterial>(material: T, kind: keyo
         ${fuzz ? `totalEmissiveRadiance += diffuseColor.rgb * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.5) * ${fuzz.toFixed(2)};` : ''}`)
   }
   material.customProgramCacheKey = () => `${kind}${scale}`
+  return material
+}
+
+/** Swimsuit prints, in the order of `Suit.pattern` after plain. Each gives `m`, how much of the second colour shows at `q` (metres round the body, and up). */
+const PRINTS = [
+  // Beams of light crossing the body.
+  'float d = q.x * 0.9 + q.y * 1.5 + noise3(vSpot * 9.0) * 0.05; float a = 1.0 - abs(fract(d * 5.5) - 0.5) * 2.0; float b = 1.0 - abs(fract(d * 8.7 + 0.3) - 0.5) * 2.0; m = pow(a, 5.0) * 0.95 + pow(b, 12.0) * 0.6;',
+  // Brushed lines, tone on tone.
+  'm = smoothstep(0.52, 0.72, noise3(vec3(q.x * 22.0, q.y * 190.0, 1.0)) * 0.7 + noise3(vec3(q.x * 60.0, q.y * 90.0, 5.0)) * 0.3) * 0.75;',
+  // Flowers scattered in staggered rows.
+  'vec2 g = q / 0.058; g.x += 0.5 * mod(floor(g.y), 2.0); vec2 cell = floor(g); vec2 o = fract(g) - 0.5 - (vec2(hash3(vec3(cell, 1.0)), hash3(vec3(cell, 2.0))) - 0.5) * 0.24; float w = atan(o.y, o.x) + hash3(vec3(cell, 3.0)) * 6.28; float r = length(o); float petals = 0.25 + 0.1 * cos(w * 5.0); m = smoothstep(petals + 0.03, petals - 0.03, r) * smoothstep(0.05, 0.09, r);',
+  // A graphic of broken bands in both colours and one between them.
+  'float n = noise3(vec3(q.x * 26.0, q.y * 60.0, 3.0)); float k = noise3(vec3(q.x * 40.0 + 9.0, q.y * 75.0, 8.0)); m = max(step(0.56, n), step(0.6, k) * 0.45);',
+  // Panels down both sides.
+  'float side = abs(vSpot.x) / max(0.001, length(vSpot.xz)); m = smoothstep(0.8, 0.82, side);',
+]
+/** Prints `pattern` (from 1) in `second` on cloth about `radius` round. */
+export function printed(material: MeshStandardMaterial, pattern: number, radius: number, second: Color): MeshStandardMaterial {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSecond = { value: second }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSpot;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform vec3 uSecond;\n${COMMON}`)
+      .replace('#include <color_fragment>', `
+        { vec2 q = vec2(atan(vSpot.x, vSpot.z) * ${radius.toFixed(3)}, vSpot.y); float m = 0.0; ${PRINTS[pattern - 1]}
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSecond, clamp(m, 0.0, 1.0)); }
+        #include <color_fragment>`)
+  }
+  material.customProgramCacheKey = () => `print${pattern},${radius}`
   return material
 }

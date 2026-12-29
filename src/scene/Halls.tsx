@@ -1,15 +1,15 @@
 import { useFrame } from '@react-three/fiber'
 import { memo, useMemo, useRef } from 'react'
-import { type BufferGeometry, type Group, type Mesh, MeshStandardMaterial, RepeatWrapping, Vector3 } from 'three'
+import { type Group, type Mesh, MeshStandardMaterial, RepeatWrapping, Vector3 } from 'three'
 import { HALL, type HallArea, type MoveAct, type Point, SPOTS, YOGA_TURN, inUse, moveMs } from '../../shared/motion'
 import type { Look, Outfit, Player } from '../../shared/protocol'
 import { EXERCISES, exerciseAt } from '../exercises'
-import { trainerAt } from '../staff'
+import { TRAINERS } from '../staff'
 import { yogaAt } from '../yoga'
 import { Avatar, type Parts, glowing, glowingFar, strike } from './Avatar'
 import { type Frame, STAND_Y, flex, locate, mix, turnTowards } from './figure'
 import { DECK_Y, Occluder, Sign, box, calm, canvasTexture, once, painted, pin, plant, tap, wood } from './kit'
-import { type Grip, grips, machines } from './machines'
+import { grips, machines, whereabouts } from './machines'
 import { Room, tiled, wallPaint } from './Rooms'
 import { model, part } from './shapes'
 import { whistle } from './Staff'
@@ -62,7 +62,7 @@ const hallOnce = once(() => {
     yoga: { wall: wallPaint('#efe9fb', '#484259'), floor: textured(new MeshStandardMaterial({ map: boards, roughness: 0.55 }), 'plaster', 6) },
     view: new MeshStandardMaterial({ map: view, emissive: '#ffffff', emissiveMap: view, emissiveIntensity: 0.35, roughness: 1 }),
     mats: ['#f2a0b5', '#8fcfc4', '#b7a4e6', '#f6c177', '#8dbfe8', '#a9cf98'].map((color) => textured(new MeshStandardMaterial({ color, roughness: 0.95 }), 'felt', 14)),
-    stage: model(part(box(3.4, 0.16, 1.7, 0.05), '#d6a877', { at: [0, 0.08, 0] }), part(box(3.44, 0.04, 1.74, 0.02), '#f0d3ac', { at: [0, 0.155, 0] })),
+    stage: model(part(box(4.7, 0.16, 1.7, 0.05), '#d6a877', { at: [0, 0.08, 0] }), part(box(4.74, 0.04, 1.74, 0.02), '#f0d3ac', { at: [0, 0.155, 0] })),
   }
 })
 const MAT = box(0.74, 0.024, 1.75, 0.011)
@@ -73,13 +73,13 @@ const props = model(
   ...[0, 1].map((i) => part(box(0.34, 0.14, 0.2, 0.03), ['#a493e0', '#d9cff5'][i], { at: [0.6, 0.07 + i * 0.145, 0.05], turn: [0, i * 0.3, 0] })),
 )
 
-const COACH: Look = { gender: 'm', suit: { style: 1, color: '#2d3e55' }, cap: { style: 0, color: '#c8432f' }, goggles: { style: 0, color: '#ffffff' }, fins: { color: '#c8432f', tip: '#ffffff' } }
+/** One man and one woman lead each room; clothes for training cover the rest of the look. */
+const LEADERS = (['m', 'f'] as const).map((gender): Look => ({ gender, suit: { style: 1, color: '#2d3e55' }, cap: { style: 0, color: '#c8432f' }, goggles: { style: 0, color: '#ffffff' }, fins: { color: '#c8432f', tip: '#ffffff' } }))
 const TRAINER: Outfit = { top: { style: 1, color: '#c8432f' }, bottom: { style: 1, color: '#39434f' }, feet: { style: 0, color: '#ffffff' }, band: { style: 0, color: '#ffc93c' } }
-const TEACHER: Look = { ...COACH, gender: 'f' }
 const TEACHING: Outfit = { top: { style: 2, color: '#8a76cf' }, bottom: { style: 1, color: '#f4efe6' }, feet: { style: 0, color: '#ffffff' }, band: { style: 1, color: '#f2a0b5' } }
 const TEACHER_Z = -7.4
-/** Half sideways, so the class sees both her face and the shape of the pose. */
-const TEACHER_TURN = 1
+/** Side by side on the stage, turned half sideways and away from each other, so the class sees the pose from both sides. */
+const TEACHERS = [{ x: -1.15, turn: -1, look: LEADERS[1] }, { x: 1.15, turn: 1, look: LEADERS[0] }]
 const STAGE_Y = DECK_Y + 0.17
 
 const arrived = (act: MoveAct, now: number) => now >= act.t0 + moveMs(act)
@@ -98,26 +98,32 @@ function stretch(rope: Mesh, a: Vector3, b: Vector3) {
   rope.quaternion.setFromUnitVectors(UP, way.divideScalar(length))
 }
 
-/** The part of a machine that moves with whoever uses it; otherwise it waits in place. */
-function Moving({ n, grip, act, now }: { n: number; grip: Grip; act?: MoveAct; now: () => number }) {
-  const shape = partsOnce().grips[grip.kind]
-  const both = !!shape.each
+/** Everything on a machine that moves with whoever uses it; otherwise it waits in place. */
+function Moving({ n, act, now }: { n: number; act?: MoveAct; now: () => number }) {
+  const { machines, grips } = partsOnce()
+  const { grip, movers = [] } = machines[n]
+  const shape = grip && grips[grip.kind]
+  const both = !!shape?.each
   const items = useRef<(Group | null)[]>([])
   const ropes = useRef<(Mesh | null)[]>([])
+  const moving = useRef<(Mesh | null)[]>([])
   const waiting = useRef(false)
+  const start = useMemo(() => whereabouts(locate(exerciseAt(n, 0), EXERCISES[n].at)), [n])
   useFrame(() => {
     const t = now()
     const busy = !!act && arrived(act, t)
     if (!busy && waiting.current) return
     waiting.current = !busy
-    const f = exerciseAt(n, busy ? t / 1000 : 0)
-    const at = locate(f, EXERCISES[n].at)
-    const [left, right] = grip.kind === 'roller' || grip.kind === 'plate' ? [at.footL, at.footR] : grip.kind === 'pads' ? [at.kneeL, at.kneeR] : [at.handL, at.handR]
+    const seconds = busy ? t / 1000 : 0
+    const where = busy ? whereabouts(locate(exerciseAt(n, seconds), EXERCISES[n].at)) : start
+    movers.forEach(({ move }, i) => move(moving.current[i]!, where, start, seconds / EXERCISES[n].seconds))
+    if (!grip) return
+    const [left, right] = (grip.kind === 'roller' || grip.kind === 'plate' ? ['footL', 'footR'] as const : grip.kind === 'pads' ? ['kneeL', 'kneeR'] as const : ['handL', 'handR'] as const).map(where)
     for (const [i, item] of items.current.entries()) {
       if (!item) continue
       const s = i ? -1 : 1
-      const held = both ? (i ? right : left) : left.clone().lerp(right, 0.5)
-      item.position.copy(held).add(at.place)
+      if (both) item.position.copy(i ? right : left)
+      else item.position.lerpVectors(left, right, 0.5)
       if (!busy && grip.rest) item.position.set(both ? s * grip.rest[0] : grip.rest[0], grip.rest[1], grip.rest[2])
       // The foot plate stands square to the legs; pads are mirrored.
       item.rotation.set(grip.kind === 'plate' ? -0.5 : 0, 0, 0)
@@ -126,12 +132,12 @@ function Moving({ n, grip, act, now }: { n: number; grip: Grip; act?: MoveAct; n
       if (rope && grip.cable) stretch(rope, from.set(s * grip.cable[0], grip.cable[1], grip.cable[2]), item.position)
     }
   })
-  const geometry = (shape.each ?? shape.one) as BufferGeometry
   return (
     <>
-      {(both ? [0, 1] : [0]).map((i) => (
+      {movers.map((m, i) => <mesh key={`m${i}`} ref={(o) => { moving.current[i] = o }} geometry={m.shape} material={m.soft ? leather : steel} castShadow receiveShadow />)}
+      {grip && (both ? [0, 1] : [0]).map((i) => (
         <group key={i}>
-          <group ref={(o) => { items.current[i] = o }}><mesh geometry={geometry} material={steel} castShadow /></group>
+          <group ref={(o) => { items.current[i] = o }}><mesh geometry={shape!.each ?? shape!.one} material={steel} castShadow /></group>
           {grip.cable && <mesh ref={(o) => { ropes.current[i] = o }} material={cableMat}><cylinderGeometry args={[0.008, 0.008, 1, 6]} /></mesh>}
         </group>
       ))}
@@ -165,12 +171,12 @@ const names = once(() => EXERCISES.map((e) => canvasTexture(512, 96, (g) => {
 
 type Label = (id: string) => HTMLElement | undefined
 
-function Trainer({ now, tag }: { now: () => number; tag: Label }) {
+function Trainer({ n, now, tag }: { n: number; now: () => number; tag: Label }) {
   const body = useRef<Group>(null)
   const parts = useRef<Parts>({})
   useFrame(({ camera, size }, dt) => {
-    const t = now() / 1000
-    const walk = trainerAt(now())
+    const t = now() / 1000 + n * 2
+    const walk = TRAINERS[n](now())
     const step = walk.moving ? Math.sin(t * 8) * 0.55 : 0
     const b = body.current!
     b.position.set(walk.x, DECK_Y + STAND_Y + Math.abs(step) * 0.03, walk.z)
@@ -187,18 +193,19 @@ function Trainer({ now, tag }: { now: () => number; tag: Label }) {
     flex(joints!.armL!, -1.9)
     armR!.rotation.set(cheer ? -1.5 : 0.35, 0, cheer ? -0.35 : -0.75)
     flex(joints!.armR!, cheer ? -1.1 + Math.sin(t * 6) * 0.2 : -1.9)
-    pin(tag('coach'), walk.x, DECK_Y + 1.62, walk.z, camera, size)
+    pin(tag(`coach${n}`), walk.x, DECK_Y + 1.62, walk.z, camera, size)
   })
   return (
     <group ref={body}>
-      <Avatar look={COACH} outfit="gym" active={TRAINER} parts={parts} />
+      <Avatar look={LEADERS[n]} face={n} outfit="gym" active={TRAINER} parts={parts} />
       <mesh geometry={whistle} material={painted} position={[0, 0.01, 0.03]} />
     </group>
   )
 }
 
-/** Shows the pose she is asking me for. */
-function Teacher({ pose, now, tag }: { pose: number; now: () => number; tag: Label }) {
+/** Shows the pose I am asked for. */
+function Teacher({ n, pose, now, tag }: { n: number; pose: number; now: () => number; tag: Label }) {
+  const { x, turn, look } = TEACHERS[n]
   const body = useRef<Group>(null)
   const parts = useRef<Parts>({})
   const last = useRef<Frame>(null)
@@ -209,11 +216,12 @@ function Teacher({ pose, now, tag }: { pose: number; now: () => number; tag: Lab
     strike(parts.current, f)
     body.current!.position.copy(place)
     body.current!.rotation.set(f[0], 0, f[1])
-    pin(tag('coach'), 0, STAGE_Y + 1.7, TEACHER_Z, camera, size)
+    pin(tag(`coach${n}`), x, STAGE_Y + 1.7, TEACHER_Z, camera, size)
   })
   return (
-    <group position={[0, STAGE_Y, TEACHER_Z]} rotation-y={TEACHER_TURN}>
-      <group ref={body}><Avatar look={TEACHER} outfit="yoga" active={TEACHING} parts={parts} /></group>
+    <group position={[x, STAGE_Y, TEACHER_Z]} rotation-y={turn}>
+      <mesh geometry={MAT} material={hallOnce().mats[2 + n]} position-y={0.004} receiveShadow />
+      <group ref={body}><Avatar look={look} face={n} outfit="yoga" active={TEACHING} parts={parts} /></group>
     </group>
   )
 }
@@ -229,7 +237,7 @@ const Station = memo(function Station({ n, act, now, onUse }: { n: number; act?:
       <group position={[x, DECK_Y, z]} onClick={tap(() => onUse(n))}>
         <mesh geometry={m.steel} material={steel} castShadow receiveShadow />
         {m.soft && <mesh geometry={m.soft} material={leather} castShadow receiveShadow />}
-        {m.grip && <Moving n={n} grip={m.grip} act={act} now={now} />}
+        {(m.grip || m.movers) && <Moving n={n} act={act} now={now} />}
         <mesh position={[0, 0.02, 0.98]} rotation-x={-Math.PI / 2}><planeGeometry args={[1.05, 0.2]} /><meshBasicMaterial map={names()[n]} transparent toneMapped={false} /></mesh>
         {/* Small gaps between the bars should still count as the machine. */}
         <mesh visible={false} position-y={0.6}><boxGeometry args={[1.3, 1.2, 1.3]} /></mesh>
@@ -256,7 +264,7 @@ function Shell({ area, onFloor }: { area: HallArea; onFloor: (p: Point) => void 
         </Occluder>
       )))}
       {[-1, 1].flatMap((s) => [-1, 1].map((e) => <Occluder key={`${s},${e}`}><mesh geometry={plant} material={painted} position={[s * (w - 0.55), DECK_Y, e * (d - 0.5)]} scale={1.1} castShadow receiveShadow /></Occluder>))}
-      <group position={[0, DECK_Y + 3.3, 0.06 - d]}><Sign text={area === 'gym' ? '우리끼리 헬스장' : '우리끼리 요가원'} width={3.4} color={area === 'gym' ? '#b5472f' : '#5c489e'} /></group>
+      <group position={[0, DECK_Y + 3.3, 0.06 - d]}><Sign text={area === 'gym' ? 'SwimFit 헬스장' : 'SwimFit 요가원'} width={3.4} color={area === 'gym' ? '#b5472f' : '#5c489e'} /></group>
     </>
   )
 }
@@ -275,7 +283,7 @@ export const Gym = memo(function Gym({ players, now, goal, tag, onFloor, onUse }
       ))}
       {SPOTS.map((_, n) => <Station key={n} n={n} act={user(players, n)?.act as MoveAct | undefined} now={now} onUse={onUse} />)}
       <Marker at={SPOTS[goal]} />
-      <Trainer now={now} tag={tag} />
+      {TRAINERS.map((_, n) => <Trainer key={n} n={n} now={now} tag={tag} />)}
     </>
   )
 })
@@ -293,10 +301,9 @@ export const Yoga = memo(function Yoga({ now, goal, tag, onFloor }: Omit<Props, 
         </group>
       ))}
       <mesh geometry={hall.stage} material={wood} position={[0, DECK_Y, TEACHER_Z]} castShadow receiveShadow />
-      <mesh geometry={MAT} material={hall.mats[2]} position={[0, STAGE_Y + 0.004, TEACHER_Z]} rotation-y={TEACHER_TURN} receiveShadow />
-      {[-1, 1].map((s) => <mesh key={s} geometry={props} material={painted} position={[s * 2.7, DECK_Y, TEACHER_Z]} castShadow receiveShadow />)}
+      {[-1, 1].map((s) => <mesh key={s} geometry={props} material={painted} position={[s * 3.4, DECK_Y, TEACHER_Z]} castShadow receiveShadow />)}
       {mats.map(({ x, z, material }) => <mesh key={`${x},${z}`} geometry={MAT} material={material} position={[x, DECK_Y + 0.012, z]} rotation-y={YOGA_TURN} receiveShadow />)}
-      <Teacher pose={goal} now={now} tag={tag} />
+      {TEACHERS.map((_, n) => <Teacher key={n} n={n} pose={goal} now={now} tag={tag} />)}
     </>
   )
 })

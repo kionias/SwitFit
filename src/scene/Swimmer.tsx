@@ -7,7 +7,7 @@ import { EXERCISES, exerciseAt } from '../exercises'
 import { faceFor, streetFor } from '../street'
 import { yogaAt } from '../yoga'
 import { Avatar, LIMB_NAMES, type Parts, strike } from './Avatar'
-import { type Frame, HEAD_Y, STAND_Y, flex, frame, locate, mix, turnTowards } from './figure'
+import { type Frame, HEAD_Y, LIMB_SCALE, STAND_Y, flex, frame, locate, mix, turnTowards } from './figure'
 import { DECK_Y, TAP_PX, pin } from './kit'
 import { DEPTH } from './Pool'
 import { limbs } from './strokes'
@@ -151,7 +151,7 @@ export const Swimmer = memo(function Swimmer({ player, now, self, talking, holdi
     // Kicking with the board out front, people look where they are going.
     head!.rotation.x = lying && act.board && !onBack ? -0.85 : dive?.step === 'ready' ? 0.2 : 0
     // Short arms have to stretch to reach past a big head.
-    armL!.scale.y = armR!.scale.y = lying && act.board && !onBack ? 1.9 : 1
+    armL!.scale.y = armR!.scale.y = hall ? LIMB_SCALE : lying && act.board && !onBack ? 1.9 : 1
     if (training) {
       if (doing.current?.act !== act) doing.current = { act, from: doing.current?.now ?? STANDING, at: b.position.clone(), now: STANDING }
       const d = doing.current

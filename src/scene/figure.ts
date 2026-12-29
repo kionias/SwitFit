@@ -64,6 +64,16 @@ export function headAt(f: Frame): { y: number; z: number } {
   return { y: HEAD_Y - 0.13 * tuck, z: -0.1 * Math.sin(f[0]) + 0.17 * tuck }
 }
 
+const BLINK_S = 0.14
+/** Whether somebody's eyes are closed for a blink; `seed` (0 to 1) gives everyone their own rhythm. */
+export function eyesShut(seconds: number, seed: number): boolean {
+  const every = 3 + seed * 2
+  const at = seconds + seed * 97
+  const since = at % every
+  // Now and then twice in a row.
+  return since < BLINK_S || (Math.floor(at / every) % 4 === 0 && since > 0.3 && since < 0.3 + BLINK_S)
+}
+
 export const turnTowards = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k
 
 const body = new Object3D()
@@ -128,4 +138,35 @@ export function locate(f: Frame, anchor: Anchor = 'mat') {
     place.set(0, y - (part === 'feet' ? lowest : held.y), z - held.z)
   }
   return { ...at, head, soles, lowest, place }
+}
+
+/** Bends the left arm or leg until its hand or foot is at [forward, height]; a foot stays level as far as the ankle lets it. */
+export function reachFor(start: Frame, limb: 'arm' | 'leg', anchor: Anchor, [z, y]: readonly [number, number]): Frame {
+  const f = [...start]
+  const [swing, bend] = limb === 'arm' ? [4, 6] : [14, 16]
+  const miss = () => {
+    if (limb === 'leg') f[18] = Math.min(0.7, Math.max(-0.6, -(f[0] + f[swing] + f[bend])))
+    const at = locate(f, anchor)
+    const end = limb === 'arm' ? at.handL : at.footL
+    return [end.z + at.place.z - z, end.y + at.place.y - y]
+  }
+  for (let i = 0; i < 15; i++) {
+    const [a, b] = miss()
+    if (Math.hypot(a, b) < 1e-4) break
+    // Newton's method, with the slopes measured by a tiny step in each angle.
+    const [[p, q], [r, s]] = [swing, bend].map((k) => {
+      f[k] += 1e-4
+      const [c, d] = miss()
+      f[k] -= 1e-4
+      return [(c - a) / 1e-4, (d - b) / 1e-4]
+    })
+    const det = p * s - r * q || 1e-6
+    const step = (v: number) => Math.min(0.3, Math.max(-0.3, v))
+    f[swing] -= step((a * s - b * r) / det)
+    f[bend] -= step((b * p - a * q) / det)
+    // Elbows bend one way, knees the other.
+    f[bend] = limb === 'arm' ? Math.min(-0.05, f[bend]) : Math.max(0.05, f[bend])
+  }
+  miss()
+  return f
 }

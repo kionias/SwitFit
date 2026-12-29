@@ -1,4 +1,4 @@
-import { type Anchor, type Frame, type Limb, type Pose, frame, mix } from './scene/figure'
+import { type Anchor, type Frame, type Limb, type Pose, frame, mix, reachFor } from './scene/figure'
 
 export const MUSCLES = {
   chest: '가슴', shoulders: '어깨', biceps: '이두근', triceps: '삼두근', forearms: '전완근', abs: '복근', obliques: '옆구리',
@@ -6,8 +6,37 @@ export const MUSCLES = {
 } as const
 export type Muscle = keyof typeof MUSCLES
 
+/** [forward, height] on a machine. */
+type Spot = readonly [z: number, y: number]
+const round = (turn: number) => [Math.sin(turn * Math.PI * 2), Math.cos(turn * Math.PI * 2)]
+/** Where the left foot is after `turn` rounds; the right one is half a round behind. Here on the bike's pedal. */
+export const CRANK = { z: 0.04, y: 0.25, r: 0.08 }
+export const pedal = (turn: number): Spot => {
+  const [s, c] = round(turn)
+  return [CRANK.z + CRANK.r * s, CRANK.y + CRANK.r * c]
+}
+/** The left side of the elliptical: a bar from the crank at the back to the lower end of a swinging pole carries the foot. */
+export const POLE = { z: 0.32, y: 0.55, down: 0.35, up: 0.4 }
+export const FLYWHEEL = { z: -0.55, y: 0.32 }
+export const stride = (turn: number): { back: Spot; front: Spot; foot: Spot; hand: Spot; lean: number } => {
+  const [s, c] = round(turn)
+  const lean = -Math.asin((0.12 / POLE.down) * s)
+  const back: Spot = [FLYWHEEL.z + 0.13 * s, FLYWHEEL.y + 0.13 * c]
+  const front: Spot = [POLE.z - POLE.down * Math.sin(lean), POLE.y - POLE.down * Math.cos(lean)]
+  const k = 0.644
+  return { back, front, lean, foot: [back[0] + (front[0] - back[0]) * k, back[1] + (front[1] - back[1]) * k + 0.04], hand: [POLE.z + POLE.up * Math.sin(lean), POLE.y + POLE.up * Math.cos(lean)] }
+}
+/** Down with a step for half a round, then up over the next one. */
+export const STEP = { z: 0.02, y: 0.265, deep: 0.22, high: 0.13 }
+export const stair = (turn: number): Spot => {
+  const t = turn - Math.floor(turn)
+  const up = t < 0.5 ? 1 - t * 2 : (1 - Math.cos((t * 2 - 1) * Math.PI)) / 2
+  return [STEP.z + up * STEP.deep, STEP.y + 0.035 + up * STEP.high + (t < 0.5 ? 0 : Math.sin((t * 2 - 1) * Math.PI) * 0.07)]
+}
+
 /** `alt` moves left and right in turn, arms against legs. */
-type Entry = { name: string; muscles: Muscle[]; at: Anchor; from: Pose; to: Pose; alt?: true; cardio?: true; seconds?: number }
+type Entry = { name: string; muscles: Muscle[]; at: Anchor; from: Pose; to: Pose; alt?: true; cardio?: true; seconds?: number; /** What the machine does with the left foot and hand. */
+  foot?: (turn: number) => Spot; hand?: (turn: number) => Spot }
 
 const sit: Limb = [82, 8, 78]
 const seat = (z = 0): Anchor => ['hips', 0.32, z]
@@ -16,13 +45,13 @@ const floor: Anchor = ['feet', 0, 0]
 const LIST: Entry[] = [
   { name: '러닝머신', muscles: ['quads', 'hams', 'calves'], at: ['feet', 0.14, 0], alt: true, cardio: true, seconds: 0.75,
     from: { lean: 8, arms: [50, 10, 85], legs: [55, 0, 65] }, to: { lean: 8, arms: [-40, 10, 75], legs: [-32, 0, 35, 0, 25] } },
-  { name: '실내 자전거', muscles: ['quads', 'glutes', 'calves'], at: ['hips', 0.56, -0.16], alt: true, cardio: true, seconds: 0.9,
+  { name: '실내 자전거', muscles: ['quads', 'glutes', 'calves'], at: ['hips', 0.56, -0.16], cardio: true, seconds: 0.9, foot: pedal,
     from: { lean: 24, arms: [62, 6, 18], legs: [88, 3, 88] }, to: { lean: 24, arms: [62, 6, 18], legs: [34, 3, 28] } },
-  { name: '일립티컬', muscles: ['quads', 'glutes', 'shoulders'], at: ['feet', 0.2, 0], alt: true, cardio: true, seconds: 1.5,
+  { name: '일립티컬', muscles: ['quads', 'glutes', 'shoulders'], at: ['hips', 0.655, 0], cardio: true, seconds: 1.5, foot: (t) => stride(t).foot, hand: (t) => stride(t).hand,
     from: { lean: 5, arms: [88, 8, 20], legs: [32, 0, 34] }, to: { lean: 5, arms: [30, 8, 75], legs: [-20, 0, 14, 0, 12] } },
   { name: '로잉머신', muscles: ['lats', 'hams', 'biceps'], at: ['feet', 0.14, 0.42], cardio: true, seconds: 2.2,
     from: { lean: 28, arms: [82, 5, 0], legs: [112, 6, 118] }, to: { lean: -18, arms: [-10, 16, 105], legs: [76, 4, 6] } },
-  { name: '천국의 계단', muscles: ['glutes', 'quads', 'calves'], at: ['feet', 0.3, 0], alt: true, cardio: true, seconds: 1.6,
+  { name: '천국의 계단', muscles: ['glutes', 'quads', 'calves'], at: ['hips', 0.73, 0.06], cardio: true, seconds: 1.6, foot: stair, hand: () => [0.52, 0.93],
     from: { lean: 14, arms: [58, 12, 30], legs: [78, 0, 80] }, to: { lean: 14, arms: [58, 12, 30], legs: [-4, 0, 4] } },
   { name: '카프 레이즈 머신', muscles: ['calves'], at: ['feet', 0.16, 0],
     from: { arms: [30, 22, 135] }, to: { arms: [30, 22, 135], legs: [0, 0, 0, 0, 38] } },
@@ -82,9 +111,37 @@ const LIST: Entry[] = [
 
 export const EXERCISES = LIST.map(({ seconds = 3, ...e }) => ({ ...e, seconds, a: frame(e.from), b: frame(e.to) }))
 
+const STEPS = 48
+/** The left side at every step of a round, worked out once per machine. */
+const rounds = new Map<number, Frame[]>()
+function roundOf(n: number): Frame[] {
+  const known = rounds.get(n)
+  if (known) return known
+  const { a, at, foot, hand } = EXERCISES[n]
+  let f = a
+  const all = Array.from({ length: STEPS }, (_, i) => {
+    if (foot) f = reachFor(f, 'leg', at, foot(i / STEPS))
+    if (hand) f = reachFor(f, 'arm', at, hand(i / STEPS))
+    return f
+  })
+  rounds.set(n, all)
+  return all
+}
+
 /** How somebody on machine `n` is moving. */
 export function exerciseAt(n: number, t: number): Frame {
-  const { a, b, seconds, alt } = EXERCISES[n]
+  const { a, b, seconds, alt, foot } = EXERCISES[n]
+  if (foot) {
+    const all = roundOf(n)
+    const side = (turn: number) => {
+      const i = (turn - Math.floor(turn)) * STEPS
+      return mix(all[Math.floor(i) % STEPS], all[(Math.floor(i) + 1) % STEPS], i % 1)
+    }
+    const [f, right] = [side(t / seconds), side(t / seconds + 0.5)]
+    // Swing, bend, and point are the same on both sides; twist and spread are mirrored and never change.
+    for (const i of [4, 6, 14, 16, 18]) f[i + 5] = right[i]
+    return f
+  }
   const k = (shift: number) => (1 - Math.cos((t / seconds + shift) * Math.PI * 2)) / 2
   const f = mix(a, b, k(0))
   if (!alt) return f
