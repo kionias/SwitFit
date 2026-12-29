@@ -218,25 +218,38 @@ const arms = eachBendable('arm', { short: tube(0.057, -0.03, 0.1), long: tube(0.
 const sole = (y: number, h: number, hex: string) => part(new CylinderGeometry(1, 0.96, h, 28), hex, { at: [0, y, 0.04], size: [0.071, 1, 0.118] })
 const upper = (size: [number, number, number]) => part(ball, '#ffffff', { at: [0, -0.292, 0.04], size })
 const feet = (shapes: BufferGeometry[]) => shapes.map((g) => bendable('leg', g))
-/** By `Outfit.feet.style`: running shoes, high tops, and flat training shoes; ankle socks, knee socks, and grip socks with toes. */
-const footwear: Record<HallArea, BufferGeometry[]> = {
-  gym: feet([
-    model(upper([0.07, 0.052, 0.112]), sole(-0.33, 0.036, '#f2f2f2'), part(new CylinderGeometry(1, 0.96, 0.012, 28), '#8a8f96', { at: [0, -0.345, 0.04], size: [0.0725, 1, 0.12] }),
-      ...sides.map((s) => part(box(0.008, 0.016, 0.1, 0.003), '#5d646c', { at: [s * 0.069, -0.292, 0.04], turn: [0.35, 0, 0] })),
-      ...[0.06, 0.085].map((z) => part(box(0.075, 0.009, 0.012, 0.004), '#5d646c', { at: [0, -0.258 - (z - 0.06) * 0.6, z], turn: [0.4, 0, 0] }))),
-    model(upper([0.071, 0.056, 0.11]), part(new CylinderGeometry(0.074, 0.076, 0.075, 20, 2), '#ffffff', { at: [0, -0.242, 0] }), hoop(0.075, -0.206, '#c2c8ce'), sole(-0.33, 0.028, '#dfe3e6'),
-      part(ball, '#dfe3e6', { at: [0, -0.302, 0.118], size: [0.05, 0.03, 0.04] }),
-      ...[-0.232, -0.25].map((y) => part(box(0.06, 0.009, 0.012, 0.004), '#5d646c', { at: [0, y, 0.077] }))),
-    model(upper([0.072, 0.046, 0.108]), sole(-0.328, 0.022, '#4c5560'), part(box(0.15, 0.016, 0.05, 0.007), '#7d858d', { at: [0, -0.258, 0.055], turn: [0.35, 0, 0] })),
-  ]),
-  yoga: feet([
+/** Laces across the front of a shoe. */
+const laces = (y: number, zs: number[]) => zs.map((z) => part(box(0.072, 0.009, 0.012, 0.004), '#5d646c', { at: [0, y - (z - 0.06) * 0.6, z], turn: [0.4, 0, 0] }))
+const flash = (hex: string, tilt: number, z = 0.04, h = 0.016) => sides.map((s) => part(box(0.008, h, 0.09, 0.003), hex, { at: [s * 0.068, -0.293, z], turn: [tilt, 0, 0] }))
+const thick = (y: number, w: number, h: number, l: number, z = 0.042) => part(ball, '#ffffff', { at: [0, y, z], size: [w, h, l] })
+/** Shoes for the gym by `Outfit.feet.style`, the soles apart because they have their own colour. */
+const shoes = [
+  // Running shoes.
+  { upper: [upper([0.07, 0.052, 0.112]), ...flash('#5d646c', 0.35), ...laces(-0.258, [0.06, 0.085])], sole: [sole(-0.33, 0.036, '#ffffff'), sole(-0.345, 0.012, '#8a8f96')] },
+  // High tops.
+  { upper: [upper([0.071, 0.056, 0.11]), part(new CylinderGeometry(0.074, 0.076, 0.075, 20, 2), '#ffffff', { at: [0, -0.242, 0] }), hoop(0.075, -0.206, '#c2c8ce'), ...[-0.232, -0.25].map((y) => part(box(0.06, 0.009, 0.012, 0.004), '#5d646c', { at: [0, y, 0.077] }))],
+    sole: [sole(-0.33, 0.028, '#ffffff'), part(ball, '#ffffff', { at: [0, -0.302, 0.118], size: [0.05, 0.03, 0.04] })] },
+  // Flat training shoes.
+  { upper: [upper([0.072, 0.046, 0.108]), part(box(0.15, 0.016, 0.05, 0.007), '#7d858d', { at: [0, -0.258, 0.055], turn: [0.35, 0, 0] })], sole: [sole(-0.328, 0.022, '#ffffff')] },
+  // Chunky ones on a wavy sole.
+  { upper: [upper([0.072, 0.055, 0.112]), ...flash('#aeb6be', 0.5, 0.075, 0.022), ...flash('#aeb6be', -0.6, 0.0, 0.022), part(ball, '#c2c8ce', { at: [0, -0.285, -0.055], size: [0.05, 0.045, 0.022] }), ...laces(-0.254, [0.055, 0.075, 0.095])],
+    sole: [thick(-0.322, 0.082, 0.026, 0.13), ...sides.flatMap((s) => [-0.05, -0.012, 0.028, 0.068, 0.106].map((z, i) => part(ball, i % 2 ? '#dfe3e6' : '#ffffff', { at: [s * (0.064 - Math.abs(z - 0.03) * 0.22), -0.332, z], size: [0.022, 0.016, 0.022] })))] },
+  // Closed with a dial, on air cushions.
+  { upper: [upper([0.071, 0.055, 0.113]), part(box(0.1, 0.012, 0.075, 0.005), '#5d646c', { at: [0, -0.25, 0.062], turn: [0.55, 0, 0] }), part(new CylinderGeometry(0.021, 0.023, 0.014, 20), '#d5dade', { at: [0, -0.239, 0.066], turn: [0.55, 0, 0] }), part(new TorusGeometry(0.02, 0.004, 6, 20), '#ff6a4d', { at: [0, -0.235, 0.069], turn: [Math.PI / 2 + 0.55, 0, 0] }), ...flash('#5d646c', 0.2, 0.03, 0.02)],
+    sole: [sole(-0.322, 0.022, '#ffffff'), sole(-0.344, 0.01, '#7d858d'), ...sides.flatMap((s) => [-0.045, -0.018, 0.009].map((z) => part(ball, '#eaf6fb', { at: [s * 0.056, -0.333, z], size: [0.015, 0.012, 0.012] })))] },
+  // Slip-ons with stretchy sides.
+  { upper: [upper([0.071, 0.054, 0.11]), hoop(0.058, -0.25, '#7d858d', 0.01), ...sides.map((s) => part(ball, '#7d858d', { at: [s * 0.055, -0.276, 0.025], size: [0.018, 0.026, 0.024] }))], sole: [sole(-0.33, 0.034, '#ffffff')] },
+  // Racing shoes on a tall curved sole.
+  { upper: [upper([0.066, 0.048, 0.116]), ...[0.02, 0.05, 0.08].flatMap((z) => flash('#ffffff', 0.9, z, 0.007)), ...laces(-0.262, [0.06, 0.085])], sole: [thick(-0.318, 0.076, 0.031, 0.138, 0.046), part(ball, '#ff6a4d', { at: [0, -0.34, 0.04], size: [0.05, 0.007, 0.1] })] },
+].map(({ upper: u, sole: s }) => ({ upper: bendable('leg', model(...u)), sole: bendable('leg', model(...s)) }))
+/** Ankle socks, knee socks, and grip socks with toes. */
+const socks = feet([
     model(part(ball, '#ffffff', { at: [0, -0.29, 0.035], size: [0.063, 0.047, 0.098] }), part(new CylinderGeometry(0.063, 0.063, 0.03, 18), '#ffffff', { at: [0, -0.258, 0] }), hoop(0.064, -0.244)),
     model(part(ball, '#ffffff', { at: [0, -0.29, 0.035], size: [0.063, 0.047, 0.098] }), part(new CylinderGeometry(0.0745, 0.073, 0.12, 18, 5), '#ffffff', { at: [0, -0.21, 0] }), hoop(0.075, -0.152), hoop(0.075, -0.172, '#f2f2f2')),
     model(part(ball, '#ffffff', { at: [0, -0.29, 0.025], size: [0.063, 0.047, 0.088] }), part(new CylinderGeometry(0.063, 0.063, 0.03, 18), '#ffffff', { at: [0, -0.258, 0] }), hoop(0.064, -0.244),
       ...[-2, -1, 0, 1, 2].map((i) => part(ball, '#ffffff', { at: [i * 0.0225, -0.305, 0.112 - Math.abs(i) * 0.008], size: [0.0125, 0.02, 0.024] })),
       ...[-0.02, 0.02, 0.06].flatMap((z) => sides.map((s) => part(ball, TRIM, { at: [s * 0.025, -0.334, z], size: 0.009 })))),
-  ]),
-}
+  ])
 
 /** Round the head over the hair: a thin sports band, a wide soft band, and one with a bow. */
 const loopOf = (thick: number, tall: number) => {
@@ -266,17 +279,29 @@ const trouser = (stops: [number, number][], ...trims: BufferGeometry[]) => {
 /** A stripe down both sides. */
 const piping = (from: number, to: number, r: number) => sides.map((s) => part(box(0.008, to - from, 0.022, 0.003), '#eef1f4', { at: [s * r, -(from + to) / 2, 0] }))
 const leggings = trouser([[0, 0.07], [0.08, 0.071], [0.16, 0.069], [0.245, 0.066]], hoop(0.066, -0.243, TRIM, 0.005))
-/** By `Outfit.bottom.style`: shorts, joggers, leggings; leggings, wide trousers, harem trousers. */
-const BOTTOMS: Record<HallArea, BufferGeometry[]> = {
+const tights = trouser([[0, 0.068], [0.08, 0.069], [0.15, 0.069]], hoop(0.068, -0.15, TRIM, 0.005))
+/** Shorts and skirts over tights; each half of the skirt moves with its leg. */
+const overShorts = trouser([[0, 0.071], [0.05, 0.081], [0.115, 0.091]], hoop(0.09, -0.114, TRIM, 0.005))
+const skort = trouser([[0, 0.076], [0.05, 0.098], [0.115, 0.118]], hoop(0.117, -0.114, TRIM, 0.005))
+const wide = trouser([[0, 0.07], [0.08, 0.078], [0.16, 0.093], [0.255, 0.112]], hoop(0.111, -0.254, TRIM, 0.005))
+type Bottom = { leg: BufferGeometry; /** Seen below it, in the second colour. */ under?: BufferGeometry; /** Open at the ankle and drawn over long socks. */ over?: true }
+/** By `Outfit.bottom.style`: shorts, joggers, leggings, long shorts, shorts and skirt over tights; leggings, wide, harem, and flared trousers, shorts and skirt over leggings. */
+const BOTTOMS: Record<HallArea, Bottom[]> = {
   gym: [
-    trouser([[0, 0.07], [0.05, 0.077], [0.125, 0.087]], hoop(0.086, -0.124, TRIM, 0.005), ...piping(0.03, 0.12, 0.081)),
-    trouser([[0, 0.07], [0.08, 0.079], [0.15, 0.08], [0.21, 0.074], [0.235, 0.064]], hoop(0.061, -0.24, '#d5d9de', 0.014), ...piping(0.03, 0.19, 0.078)),
-    leggings,
+    { leg: trouser([[0, 0.07], [0.05, 0.077], [0.125, 0.087]], hoop(0.086, -0.124, TRIM, 0.005), ...piping(0.03, 0.12, 0.081)) },
+    { leg: trouser([[0, 0.07], [0.08, 0.079], [0.15, 0.08], [0.21, 0.074], [0.235, 0.064]], hoop(0.061, -0.24, '#d5d9de', 0.014), ...piping(0.03, 0.19, 0.078)) },
+    { leg: leggings },
+    { leg: trouser([[0, 0.071], [0.07, 0.084], [0.14, 0.095], [0.195, 0.1]], hoop(0.099, -0.194, TRIM, 0.005), ...piping(0.12, 0.185, 0.096)) },
+    { leg: overShorts, under: leggings },
+    { leg: skort, under: tights },
   ],
   yoga: [
-    leggings,
-    trouser([[0, 0.07], [0.08, 0.078], [0.16, 0.093], [0.255, 0.112]], hoop(0.111, -0.254, TRIM, 0.005)),
-    trouser([[0, 0.071], [0.07, 0.092], [0.14, 0.105], [0.2, 0.094], [0.24, 0.063]], hoop(0.061, -0.243, '#d5d9de', 0.01)),
+    { leg: leggings },
+    { leg: wide, over: true },
+    { leg: trouser([[0, 0.071], [0.07, 0.085], [0.14, 0.094], [0.2, 0.088], [0.24, 0.063]], hoop(0.061, -0.243, '#d5d9de', 0.01)) },
+    { leg: trouser([[0, 0.07], [0.1, 0.071], [0.17, 0.07], [0.215, 0.082], [0.255, 0.106]], hoop(0.105, -0.254, TRIM, 0.005)), over: true },
+    { leg: overShorts, under: leggings },
+    { leg: skort, under: leggings },
   ],
 }
 /** Hips and waistband that run smoothly into both legs. */
@@ -286,26 +311,54 @@ const hips = slim(model(
 ))
 const slimTorso = slim(geo.torso.clone())
 
-/** By `Outfit.top.style`. */
-const HALL_TOPS: Record<HallArea, ('tank' | 'tee' | 'hoodie' | 'soft' | 'wrap')[]> = { gym: ['tank', 'tee', 'hoodie'], yoga: ['tank', 'soft', 'wrap'] }
 const upTo = (y: number, grow: number) => slim(part(lathe([...PROFILE.slice(2).filter(([, h]) => h < y), [y > 0.18 ? 0.085 : 0.118, y]], grow), '#ffffff'))
-const hallTops = {
-  ...tops,
-  // Broad straps and a scooped neck.
-  tank: model(upTo(0.15, 0.008), ...sides.map((s) => part(new TorusGeometry(0.083, 0.021, 10, 20, Math.PI), '#ffffff', { at: [s * 0.078, 0.128, 0], turn: [0, Math.PI / 2, 0], size: [1.12, 0.92, 1] })), hoop(0.127, 0.146)),
-  // A soft tee that follows the body and falls over the waistband.
-  soft: model(
-    part(turned([[0.18, -0.085], [0.178, -0.07], [0.173, -0.01], [0.167, 0.035], [0.153, 0.085], [0.14, 0.13], [0.1, 0.188], [0.07, 0.202]]), '#ffffff'),
-    part(ball, '#ffffff', { at: [0, 0.148, 0], size: [0.148, 0.058, 0.108] }), hoop(0.18, -0.083), hoop(0.072, 0.2),
-  ),
-  // Two fronts crossing over the chest, tied at the side.
-  wrap: model(
-    upTo(0.2, 0.011), part(ball, '#ffffff', { at: [0, 0.16, 0], size: [0.126, 0.058, 0.098] }),
-    ...sides.map((s) => part(pipe([[s * 0.062, 0.205, 0.03], [s * 0.052, 0.165, 0.106], [s * 0.012, 0.09, 0.146], [-s * 0.062, 0.02, 0.146], [-s * 0.128, -0.012, 0.094]], 0.0085, 28), TRIM)),
-    hoop(0.158, 0.022, TRIM, 0.014),
-    ...[0.03, -0.03].map((x) => part(ball, TRIM, { at: [0.118 + x * 0.6, 0.014 + Math.abs(x) * 0.4, 0.118 - x * 0.6], size: [0.03, 0.017, 0.014], turn: [0, 0.75, x * 12] })),
-    ...[0.1, 0.13].map((x, i) => part(new CapsuleGeometry(0.0075, 0.075, 4, 8), TRIM, { at: [x, -0.045, 0.135 - i * 0.022], turn: [0.1, 0, i ? 0.22 : -0.1] })),
-  ),
+// Tight all the way down over the waistband.
+const fitted = () => [slim(part(turned([[0.172, -0.085], [0.173, -0.07], [0.173, -0.03], [0.166, 0.018], [0.151, 0.07], [0.138, 0.14], [0.097, 0.195]]), '#ffffff')), slim(hoop(0.173, -0.083))]
+const shoulders = (w = 0.126, y = 0.16) => part(ball, '#ffffff', { at: [0, y, 0], size: [w, 0.058, 0.098] })
+/** A zip through these points down the chest, with its pull. */
+const zip = (points: [number, number, number][]) => [part(pipe(points, 0.0055, 24), '#5d646c'), part(box(0.012, 0.026, 0.008, 0.003), '#d5dade', { at: [points[0][0], points[0][1] - 0.012, points[0][2] + 0.01] })]
+const collar = (r: number, y: number, h = 0.04) => part(new CylinderGeometry(r, r * 1.12, h, 26, 1), '#ffffff', { at: [0, y, 0] })
+const tank = model(upTo(0.15, 0.008), ...sides.map((s) => part(new TorusGeometry(0.083, 0.021, 10, 20, Math.PI), '#ffffff', { at: [s * 0.078, 0.128, 0], turn: [0, Math.PI / 2, 0], size: [1.12, 0.92, 1] })), hoop(0.127, 0.146))
+/** A loose vest with narrow straps that meet between the shoulder blades. */
+const racer = model(
+  part(turned([[0.178, -0.1], [0.176, -0.085], [0.17, -0.01], [0.156, 0.06], [0.134, 0.13]]), '#ffffff'), hoop(0.178, -0.098), hoop(0.133, 0.13),
+  ...sides.map((s) => part(pipe([[s * 0.066, 0.122, 0.112], [s * 0.074, 0.185, 0.06], [s * 0.064, 0.208, 0], [s * 0.036, 0.18, -0.068], [s * 0.014, 0.122, -0.128]], 0.0145, 24), '#ffffff')),
+)
+// Follows the body and falls over the waistband.
+const softBody = () => [part(turned([[0.18, -0.085], [0.178, -0.07], [0.173, -0.01], [0.167, 0.035], [0.153, 0.085], [0.14, 0.13], [0.1, 0.188], [0.07, 0.202]]), '#ffffff'), shoulders(0.148, 0.148), hoop(0.18, -0.083), hoop(0.072, 0.2)]
+type Top = { shape: BufferGeometry; arm?: BufferGeometry; /** Knitted cloth. */ knit?: true }
+/** By `Outfit.top.style`. */
+const HALL_TOPS: Record<HallArea, Top[]> = {
+  gym: [
+    { shape: tank },
+    { shape: tops.tee, arm: sleeves.tee, knit: true },
+    { shape: hoodie, arm: sleeves.hoodie, knit: true },
+    // Tight, with seams over the chest.
+    { shape: model(...fitted(), shoulders(), hoop(0.07, 0.205), ...sides.map((s) => part(pipe([[s * 0.06, 0.2, 0.05], [s * 0.1, 0.13, 0.088], [s * 0.142, 0.05, 0.058]], 0.004, 20), TRIM))), arm: arms.short },
+    { shape: model(...fitted(), shoulders(), collar(0.072, 0.208, 0.026)), arm: arms.long },
+    // Half zip.
+    { shape: model(...loose(), collar(0.082, 0.208), hoop(0.17, -0.186, '#e0e0e0', 0.012), ...zip([[0, 0.222, 0.086], [0, 0.18, 0.112], [0, 0.12, 0.158], [0, 0.05, 0.177]]), ...sides.map((s) => part(box(0.01, 0.1, 0.012, 0.004), TRIM, { at: [s * 0.13, 0.03, 0.115], turn: [0, s * 0.85, 0] }))), arm: sleeves.hoodie },
+    { shape: racer },
+  ],
+  yoga: [
+    { shape: tank },
+    { shape: model(...softBody()), arm: sleeves.soft },
+    // Two fronts crossing over the chest, tied at the side.
+    { shape: model(
+      upTo(0.2, 0.011), shoulders(),
+      ...sides.map((s) => part(pipe([[s * 0.062, 0.205, 0.03], [s * 0.052, 0.165, 0.106], [s * 0.012, 0.09, 0.146], [-s * 0.062, 0.02, 0.146], [-s * 0.128, -0.012, 0.094]], 0.0085, 28), TRIM)),
+      hoop(0.158, 0.022, TRIM, 0.014),
+      ...[0.03, -0.03].map((x) => part(ball, TRIM, { at: [0.118 + x * 0.6, 0.014 + Math.abs(x) * 0.4, 0.118 - x * 0.6], size: [0.03, 0.017, 0.014], turn: [0, 0.75, x * 12] })),
+      ...[0.1, 0.13].map((x, i) => part(new CapsuleGeometry(0.0075, 0.075, 4, 8), TRIM, { at: [x, -0.045, 0.135 - i * 0.022], turn: [0.1, 0, i ? 0.22 : -0.1] })),
+    ), arm: arms.long },
+    // A short jacket with a full zip.
+    { shape: model(part(turned([[0.169, 0.0], [0.17, 0.012], [0.165, 0.04], [0.152, 0.085], [0.138, 0.13], [0.1, 0.186], [0.078, 0.2]]), '#ffffff'), shoulders(0.146, 0.148), collar(0.078, 0.212, 0.036), hoop(0.169, 0.004, TRIM, 0.008),
+      ...zip([[0, 0.226, 0.082], [0, 0.19, 0.104], [0, 0.12, 0.144], [0, 0.055, 0.162], [0, 0.004, 0.173]])), arm: arms.long },
+    // Long enough to cover the hips, with a slit at each side.
+    { shape: model(part(turned([[0.197, -0.17], [0.195, -0.155], [0.184, -0.06], [0.172, 0.03], [0.154, 0.095], [0.138, 0.14], [0.1, 0.188], [0.07, 0.202]]), '#ffffff'), shoulders(0.15, 0.148), hoop(0.196, -0.168), hoop(0.072, 0.2), ...sides.map((s) => part(box(0.006, 0.075, 0.014, 0.002), TRIM, { at: [s * 0.193, -0.13, 0], turn: [0, 0, s * 0.1] }))), arm: arms.long },
+    { shape: model(...softBody()), arm: arms.long },
+    { shape: racer },
+  ],
 }
 
 /** Glowing patches over each muscle, on the trunk or on the bone that carries them. */
@@ -802,14 +855,13 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
   const looks = faces[look.gender][face]
   useFrame(({ clock }) => { if (!calm) eyes.current!.material = eyesShut(clock.elapsedTime, rhythm) ? looks.shut() : looks.open() })
   const set = (key: Part) => (o: Object3D | null) => { parts.current[key] = o }
-  const wear = active && { top: HALL_TOPS[outfit][active.top.style], leg: BOTTOMS[outfit][active.bottom.style], shoe: footwear[outfit][active.feet.style] }
-  const knitted = wear?.top === 'tee' || wear?.top === 'hoodie'
+  const wear = active && { top: HALL_TOPS[outfit][active.top.style], bottom: BOTTOMS[outfit][active.bottom.style] }
+  const topCloth = (shape: BufferGeometry, radius: number, bent?: Skeleton) => active!.top.pattern ? <Print bones={bent} shape={shape} suit={active!.top} radius={radius} />
+    : wear!.top.knit ? <Fabric bones={bent} shape={shape} color={active!.top.color} /> : <Cloth bones={bent} shape={shape} color={active!.top.color} roughness={0.75} />
   const sleeveOf = () => {
     if (street) return <Fabric bones={bones} shape={sleeves[street.top]} color={street.topColor} />
     if (!wear) return suit.arm && <Print bones={bones} shape={suit.arm} suit={look.suit} radius={0.055} />
-    if (wear.top === 'tank') return null
-    if (wear.top === 'tee' || wear.top === 'hoodie') return <Fabric bones={bones} shape={sleeves[wear.top]} color={active.top.color} />
-    return <Cloth bones={bones} shape={wear.top === 'soft' ? sleeves.soft : arms.long} color={active.top.color} roughness={0.75} />
+    return wear.top.arm && topCloth(wear.top.arm, 0.055, bones)
   }
   const legOf = () => {
     if (street) {
@@ -823,8 +875,14 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
     if (!wear) return suit.leg && (twoPiece ? <Cloth bones={bones} shape={legs[suit.leg]} color={second} /> : <Print bones={bones} shape={legs[suit.leg]} suit={look.suit} radius={0.07} />)
     return (
       <>
-        <Cloth bones={bones} shape={wear.leg} color={active.bottom.color} roughness={0.8} />
-        {outfit === 'yoga' ? <Fabric bones={bones} shape={wear.shoe} color={active.feet.color} /> : <Cloth bones={bones} shape={wear.shoe} color={active.feet.color} roughness={0.6} />}
+        <Cloth bones={bones} shape={wear.bottom.leg} color={active.bottom.color} roughness={0.8} />
+        {wear.bottom.under && <Cloth bones={bones} shape={wear.bottom.under} color={active.bottom.accent ?? '#2b3036'} roughness={0.7} />}
+        {outfit === 'yoga' ? <Fabric bones={bones} shape={socks[wear.bottom.over && active.feet.style === 1 ? 0 : active.feet.style]} color={active.feet.color} /> : (
+          <>
+            <Cloth bones={bones} shape={shoes[active.feet.style].upper} color={active.feet.color} roughness={0.6} />
+            <Cloth bones={bones} shape={shoes[active.feet.style].sole} color={active.feet.accent ?? '#f2f2f2'} roughness={0.55} />
+          </>
+        )}
       </>
     )
   }
@@ -840,7 +898,7 @@ export function Avatar({ look, face = 0, outfit, parts, street, active, muscles,
           </>
         ) : (
           <>
-            {knitted ? <Fabric shape={hallTops[wear.top]} color={active.top.color} /> : <Cloth shape={hallTops[wear.top]} color={active.top.color} roughness={0.75} />}
+            {topCloth(wear.top.shape, 0.15)}
             <mesh geometry={hips}><meshStandardMaterial vertexColors color={active.bottom.color} roughness={0.8} /></mesh>
           </>
         )}

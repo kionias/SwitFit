@@ -1,3 +1,4 @@
+import type { HallArea } from '../shared/motion'
 import type { Goggles, Look, Suit } from '../shared/protocol'
 
 export const PRESETS = [
@@ -23,7 +24,7 @@ export const GOGGLES: (Goggles & { name: string })[] = [
   { name: '와이드 청록', style: 6, color: '#f4f5f6', strap: '#7d878f', lens: '#0f7f80', mirror: true },
 ]
 
-/** Ready-made swimsuits. Patterns: 1 beams, 2 brushed, 3 flowers, 4 graphic, 5 side panels. */
+/** Ready-made swimsuits. Patterns: 1 beams, 2 brushed, 3 flowers, 4 graphic, 5 side panels, 6 fading. */
 export const SWIMSUITS: Record<Look['gender'], (Suit & { name: string })[]> = {
   m: [
     { name: '결 무늬 블랙', style: 0, color: '#1d1f22', accent: '#4a4e55', pattern: 2 },
@@ -57,4 +58,85 @@ export const SWIMSUITS: Record<Look['gender'], (Suit & { name: string })[]> = {
     { name: '래쉬가드 블루', style: 6, color: '#6f9fe8', accent: '#1d1f22' },
     { name: '커버업 민트', style: 7, color: '#93e3d2', accent: '#8fdccb' },
   ],
+}
+
+/** Ready-made clothes for the gym and yoga room; socks only come in single colours. */
+export const WARDROBE: Record<HallArea, Partial<Record<'top' | 'bottom' | 'feet', (Suit & { name: string })[]>>> = {
+  gym: {
+    top: [
+      { name: '블랙 쿨 반팔', style: 1, color: '#1f2226' },
+      { name: '화이트 반팔', style: 1, color: '#ffffff' },
+      { name: '머슬핏 블랙', style: 3, color: '#1f2226' },
+      { name: '머슬핏 네이비', style: 3, color: '#25365c' },
+      { name: '그라데이션 화이트', style: 1, color: '#ffffff', accent: '#1f2226', pattern: 6 },
+      { name: '그라데이션 민트', style: 1, color: '#8fe0b8', accent: '#1f2226', pattern: 6 },
+      { name: '그라데이션 레드', style: 1, color: '#1f2226', accent: '#d8322f', pattern: 6 },
+      { name: '긴팔 블랙', style: 4, color: '#1f2226' },
+      { name: '반집업 블랙', style: 5, color: '#1f2226' },
+      { name: '반집업 화이트', style: 5, color: '#ffffff' },
+      { name: '나시 블루', style: 6, color: '#3f9be8' },
+      { name: '나시 블랙', style: 6, color: '#1f2226' },
+      { name: '집업 라이트핑크', style: 5, color: '#f6dbe3' },
+      { name: '옆선 그레이', style: 3, color: '#7d8791', accent: '#1f2226', pattern: 5 },
+    ],
+    bottom: [
+      { name: '반바지 블랙', style: 0, color: '#1f2226' },
+      { name: '와이드 5부 블랙', style: 3, color: '#1f2226' },
+      { name: '와이드 5부 그레이', style: 3, color: '#9aa3ab' },
+      { name: '조거 블랙', style: 1, color: '#1f2226' },
+      { name: '레깅스 블랙', style: 2, color: '#1f2226' },
+      { name: '레깅스 반바지 블랙', style: 4, color: '#30353c', accent: '#1f2226' },
+      { name: '화이트 스커트', style: 5, color: '#ffffff', accent: '#ffffff' },
+    ],
+    feet: [
+      { name: '러닝화 화이트 라임', style: 6, color: '#ffffff', accent: '#d8f03c' },
+      { name: '다이얼 블랙', style: 4, color: '#25282c', accent: '#3a3f45' },
+      { name: '러닝화 네이비', style: 0, color: '#1d2438', accent: '#141926' },
+      { name: '러닝화 라이트그레이', style: 0, color: '#dfe5ee', accent: '#ffffff' },
+      { name: '슬립온 와인', style: 5, color: '#a63a48', accent: '#4a4340' },
+      { name: '레이싱 화이트 오렌지', style: 6, color: '#ffffff', accent: '#f2933c' },
+      { name: '청키 화이트', style: 3, color: '#ffffff', accent: '#eef0f2' },
+      { name: '청키 블랙 화이트', style: 3, color: '#25282c', accent: '#ffffff' },
+      { name: '러닝화 블랙 화이트', style: 0, color: '#1f2226', accent: '#ffffff' },
+      { name: '청키 그레이', style: 3, color: '#b4b9be', accent: '#d9dcdf' },
+      { name: '하이탑 베이지', style: 1, color: '#e2cfa8', accent: '#2b2a28' },
+      { name: '다이얼 그레이', style: 4, color: '#6b7076', accent: '#25282c' },
+      { name: '단화 크림', style: 2, color: '#f1e6d2', accent: '#c89a5e' },
+      { name: '레이싱 민트', style: 6, color: '#bdeee6', accent: '#ffffff' },
+    ],
+  },
+  yoga: {
+    top: [
+      { name: '크롭 집업 블랙', style: 3, color: '#1f2226' },
+      { name: '크롭 집업 블루그레이', style: 3, color: '#a9b8dc' },
+      { name: '크롭 집업 화이트', style: 3, color: '#ffffff' },
+      { name: '힙커버 블랙', style: 4, color: '#1f2226' },
+      { name: '힙커버 블루그레이', style: 4, color: '#8c9cc4' },
+      { name: '슬림 긴팔 베이지', style: 5, color: '#c9bbab' },
+      { name: '슬림 긴팔 모브', style: 5, color: '#a5809c' },
+      { name: '슬림 긴팔 핑크', style: 5, color: '#dcb0be' },
+      { name: '반팔 핑크', style: 1, color: '#efbdb4' },
+      { name: '반팔 라이트그레이', style: 1, color: '#dcdee2' },
+      { name: '반팔 블루', style: 1, color: '#a9c0e6' },
+      { name: '랩 크림', style: 2, color: '#f6efe0' },
+      { name: '레이서백 블랙', style: 6, color: '#1f2226' },
+      { name: '반팔 차콜', style: 1, color: '#6a6f7d' },
+    ],
+    bottom: [
+      { name: '하렘 브라운', style: 2, color: '#5b4a3c' },
+      { name: '하렘 화이트', style: 2, color: '#f4f2ec' },
+      { name: '하렘 와인브라운', style: 2, color: '#4a2f2c' },
+      { name: '하렘 모카', style: 2, color: '#a08672' },
+      { name: '와이드 블랙', style: 1, color: '#1f2226' },
+      { name: '와이드 크림', style: 1, color: '#eee4cf' },
+      { name: '와이드 그레이', style: 1, color: '#8f9398' },
+      { name: '부츠컷 블랙', style: 3, color: '#1f2226' },
+      { name: '레깅스 차콜', style: 0, color: '#4a4e55' },
+      { name: '레깅스 플럼', style: 0, color: '#6b4557' },
+      { name: '반바지 레깅스 블랙', style: 4, color: '#1f2226', accent: '#1f2226' },
+      { name: '반바지 레깅스 그레이', style: 4, color: '#63686f', accent: '#4a4e55' },
+      { name: '스커트 레깅스 퍼플', style: 5, color: '#5b5470', accent: '#5b5e68' },
+      { name: '화이트 스커트', style: 5, color: '#ffffff', accent: '#ffffff' },
+    ],
+  },
 }

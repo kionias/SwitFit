@@ -45,8 +45,8 @@ type Outfits = Record<HallArea, Outfit>
 /** Stored next to the profile rather than in it, so profiles saved earlier keep working. */
 export function loadOutfits(): Outfits {
   const saved = read(OUTFITS_KEY)
-  const dress = (v: unknown): Outfit => parseOutfit(v) ?? { top: fresh(), bottom: PLAIN_BOTTOM, feet: fresh(), band: fresh() }
-  return { gym: dress(saved?.gym), yoga: dress(saved?.yoga) }
+  const dress = (v: unknown, area: HallArea): Outfit => parseOutfit(v, area) ?? { top: fresh(), bottom: PLAIN_BOTTOM, feet: fresh(), band: fresh() }
+  return { gym: dress(saved?.gym, 'gym'), yoga: dress(saved?.yoga, 'yoga') }
 }
 
 export function saveOutfits(o: Outfits) {
