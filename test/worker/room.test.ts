@@ -1,7 +1,7 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { type Area, type Ball, type MoveAct, SEATS, SPOTS, type SwimAct, sample } from '../../shared/motion'
+import { type Area, type Ball, type MoveAct, POOL_SEATS, SEATS, SPOTS, type SwimAct, sample } from '../../shared/motion'
 import { CAPACITY, type ClientMsg, type Look, type Outfit, type Player, type ServerMsg, newRoomCode } from '../../shared/protocol'
 
 let room: string
@@ -326,7 +326,7 @@ describe('the gym and the yoga room', () => {
 
   test('machines and poses only work in their rooms, and swimming does not', async () => {
     const a = await arrive()
-    for (const area of ['gym-locker', 'pool'] as const) {
+    for (const area of ['gym-locker', 'shower'] as const) {
       a.send({ t: 'go', area })
       a.send({ t: 'use', n: 0 })
     }
@@ -490,6 +490,22 @@ describe('robustness', () => {
     await until(() => a.closed)
     await runDurableObjectAlarm(stub())
     expect(await runInDurableObject(stub(), (_, s) => s.storage.getAlarm())).toBeNull()
+  })
+})
+
+describe('pool benches', () => {
+  test('a seat holds one friend and there is none beyond the last', async () => {
+    const [a, b] = [await arrive(), await arrive()]
+    for (const p of [a, b]) {
+      p.send({ t: 'go', area: 'pool' })
+      await p.next('went', (m) => m.id === p.id)
+    }
+    a.send({ t: 'use', n: 4 })
+    expect((await a.next('act', (m) => m.id === a.id && m.act.k === 'move' && m.act.use === 4)).act).toMatchObject({ to: { x: POOL_SEATS[4].x, z: POOL_SEATS[4].z } })
+    b.send({ t: 'use', n: 4 })
+    expect((await b.next('error')).code).toBe('busy')
+    b.send({ t: 'use', n: POOL_SEATS.length })
+    expect((await b.next('error', (m) => m.code !== 'busy')).code).toBe('wrong-place')
   })
 })
 

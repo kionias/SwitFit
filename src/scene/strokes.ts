@@ -10,7 +10,7 @@ type Limbs = {
 }
 
 /** Seconds per stroke cycle. */
-export const BEAT: Record<Stroke, number> = { free: 1.2, back: 1.3, breast: 1.5, fly: 1.4 }
+export const BEAT: Record<Stroke, number> = { free: 1.2, back: 1.3, breast: 1.5, fly: 1.4, under: 1.2 }
 
 /** With a board only the legs work: arms rest on it in front, or hug it on the chest on the back. */
 export function limbs(stroke: Stroke, seconds: number, board = false): Limbs {
@@ -37,6 +37,11 @@ function fullStroke(stroke: Stroke, seconds: number): Limbs {
     case 'fly': {
       const leg = Math.sin(a * 2) * 0.4
       return { armL: a, armR: a, legL: leg, legR: leg, roll: 0, lift: Math.sin(a) * 0.12, spread: 0.45, kick: 0 }
+    }
+    // Stretched out below the surface, with a dolphin kick.
+    case 'under': {
+      const leg = Math.sin(a * 2) * 0.45
+      return { armL: -Math.PI, armR: -Math.PI, legL: leg, legR: leg, roll: 0, lift: -0.5 + Math.sin(a * 2) * 0.03, spread: 0.08, kick: 0 }
     }
   }
 }

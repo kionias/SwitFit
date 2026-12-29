@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { BEAT, limbs } from '../src/scene/strokes'
 
-const strokes = ['free', 'back', 'breast', 'fly'] as const
+const strokes = ['free', 'back', 'breast', 'fly', 'under'] as const
 const height = (angle: number) => Math.cos(angle)
 
 test.each(['free', 'back'] as const)('%s alternates arms half a beat apart', (s) => {
@@ -11,7 +11,7 @@ test.each(['free', 'back'] as const)('%s alternates arms half a beat apart', (s)
   }
 })
 
-test.each(['breast', 'fly'] as const)('%s moves both arms together', (s) => {
+test.each(['breast', 'fly', 'under'] as const)('%s moves both arms together', (s) => {
   for (const t of [0, 0.3, 0.9]) expect(limbs(s, t).armL).toBe(limbs(s, t).armR)
 })
 
@@ -32,6 +32,13 @@ describe.each(strokes)('%s with a kickboard', (s) => {
 test('the board is out in front, except on the back where it is hugged', () => {
   for (const s of ['free', 'breast', 'fly'] as const) expect(Math.cos(limbs(s, 0, true).armL)).toBeLessThan(-0.8)
   expect(Math.cos(limbs('back', 0, true).armL)).toBeGreaterThan(-0.5)
+})
+
+test('underwater swimming stays below the surface with the arms out ahead', () => {
+  for (const t of [0, 0.3, 0.9]) {
+    expect(limbs('under', t).lift).toBeLessThan(-0.3)
+    expect(Math.cos(limbs('under', t).armL)).toBeLessThan(-0.9)
+  }
 })
 
 test('only backstroke faces the ceiling', () => {

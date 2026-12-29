@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber'
 import { memo, useRef } from 'react'
 import { CylinderGeometry, type Group, SphereGeometry, TorusGeometry } from 'three'
-import { sample } from '../../shared/motion'
+import { BLOCK_Z, sample } from '../../shared/motion'
 import type { Look, Player } from '../../shared/protocol'
 import { COACHES } from '../staff'
 import { Avatar, type Parts } from './Avatar'
@@ -30,9 +30,9 @@ const visor = model(
 )
 
 type Tag = (id: string) => HTMLElement | undefined
-type Props = { players: ReadonlyMap<string, Player>; now: () => number; warned: string | null; tag: Tag }
+type Props = { players: ReadonlyMap<string, Player>; now: () => number; warned: string | null; starting?: boolean; tag: Tag }
 
-function Coach({ n, now, tag }: { n: number; now: () => number; tag: Tag }) {
+function Coach({ n, now, starting, tag }: { n: number; now: () => number; starting?: boolean; tag: Tag }) {
   const coach = useRef<Group>(null)
   const parts = useRef<Parts>({})
   useFrame(({ camera, size }, dt) => {
@@ -43,13 +43,17 @@ function Coach({ n, now, tag }: { n: number; now: () => number; tag: Tag }) {
     const step = walk.moving ? Math.sin(t * 8) * 0.55 : 0
     const body = coach.current!
     body.position.set(walk.x, DECK_Y + 0.5 + Math.abs(step) * 0.04, walk.z)
-    body.rotation.y = turnTowards(body.rotation.y, walk.heading, 1 - Math.exp(-dt * 7))
+    // Standing, the starter turns to the blocks.
+    const heading = starting && !walk.moving ? Math.atan2(-walk.x, BLOCK_Z - walk.z) : walk.heading
+    body.rotation.y = turnTowards(body.rotation.y, heading, 1 - Math.exp(-dt * 7))
     c.legL!.rotation.x = -step
     c.legR!.rotation.x = step
     c.head!.rotation.set(0.1, Math.sin(t * 0.6) * 0.45, 0)
     c.armL!.rotation.set(-1.15, 0, -0.25)
     // Shows the way with one arm now and then.
     c.armR!.rotation.set(!walk.moving && Math.sin(t * 0.9) > 0 ? -1.7 + Math.sin(t * 5) * 0.12 : step - 0.1, 0, -0.18)
+    // One arm up to start a swimmer.
+    if (starting) c.armR!.rotation.set(-2.9, 0, -0.18)
   })
   return (
     <group ref={coach}>
@@ -61,7 +65,7 @@ function Coach({ n, now, tag }: { n: number; now: () => number; tag: Tag }) {
 }
 
 /** The lifeguard on the tall chair and the coaches walking the deck; they only exist on this screen. */
-export const Staff = memo(function Staff({ players, now, warned, tag }: Props) {
+export const Staff = memo(function Staff({ players, now, warned, starting, tag }: Props) {
   const parts = useRef<Parts>({})
   useFrame(({ camera, size }) => {
     const t = now() / 1000
@@ -84,7 +88,7 @@ export const Staff = memo(function Staff({ players, now, warned, tag }: Props) {
         <mesh geometry={whistle} material={painted} />
         <mesh geometry={visor} material={painted} position-y={0.47} scale={1.13} />
       </group>
-      {COACHES.map((_, n) => <Coach key={n} n={n} now={now} tag={tag} />)}
+      {COACHES.map((_, n) => <Coach key={n} n={n} now={now} starting={n === 0 && starting} tag={tag} />)}
     </>
   )
 })

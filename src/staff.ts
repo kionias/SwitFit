@@ -1,6 +1,6 @@
 import { type Act, type Point, SPEED, type Stroke, moveMs, ropeOn, route, trackX } from '../shared/motion'
 
-export const STROKE_NAMES: Record<Stroke, string> = { free: '자유형', back: '배영', breast: '평영', fly: '접영' }
+export const STROKE_NAMES: Record<Stroke, string> = { free: '자유형', back: '배영', breast: '평영', fly: '접영', under: '잠영' }
 export const WARN_MS = 6000
 const ORDER_MS = 120_000
 export const PRAISE_MS = 6000
@@ -61,8 +61,9 @@ export function orderFor(slot: number): Order {
     return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32
   }
   const strokes = Object.keys(SPEED) as Stroke[]
-  const board = random(2) < 0.3
-  return { slot, stroke: strokes[Math.floor(random(1) * strokes.length)], board, meters: board ? 50 : [50, 75, 100][Math.floor(random(3) * 3)] }
+  const stroke = strokes[Math.floor(random(1) * strokes.length)]
+  const board = stroke !== 'under' && random(2) < 0.3
+  return { slot, stroke, board, meters: board ? 50 : [50, 75, 100][Math.floor(random(3) * 3)] }
 }
 
 /** My order and how much of it is done; the coach waits with the next one until this is finished and praised. */

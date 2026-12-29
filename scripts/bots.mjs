@@ -5,7 +5,7 @@ if (!base || !room) {
   process.exit(2)
 }
 const { origin } = new URL(base)
-const strokes = ['free', 'back', 'breast', 'fly']
+const strokes = ['free', 'back', 'breast', 'fly', 'under']
 const names = ['민지', '준호', '서연', '도윤', '하은', '지우', '수아', '예준', '유나', '시우']
 const colors = ['#ff7d6b', '#ffd35c', '#4fcfae', '#56b4f0', '#3b5b9a', '#a586e0', '#ffffff', '#43505c']
 const item = (n) => ({ style: n % 3, color: colors[n % 8] })
@@ -18,7 +18,7 @@ function bot(i) {
     const ws = new WebSocket(`${origin.replace(/^http/, 'ws')}/socket?room=${room}`, { headers: { Origin: origin } })
     const send = (m) => ws.readyState === WebSocket.OPEN && ws.send(typeof m === 'string' ? m : JSON.stringify(m))
     // Five bots share a lane; lanes rotate together so none overflows, except where a real person is.
-    const swim = (round) => send({ t: 'swim', lane: (Math.floor(i / 5) + round) % 6, stroke: strokes[(i + round) % 4] })
+    const swim = (round) => send({ t: 'swim', lane: (Math.floor(i / 5) + round) % 6, stroke: strokes[(i + round) % strokes.length] })
     ws.onopen = () => send({ t: 'join', name: `${names[i % 10]}${Math.floor(i / 10) || ''}`, look: { gender: 'mf'[i % 2], suit: item(i), cap: { ...item(i + 3), pattern: i % 18 }, goggles: item(i + 5), fins: { color: item(i + 2).color, tip: item(i + 7).color } }, clientId: crypto.randomUUID() })
     ws.onmessage = (e) => {
       received++
