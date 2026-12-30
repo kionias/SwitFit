@@ -1,5 +1,5 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
-import { env, exports } from 'cloudflare:workers'
+import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { type Area, type Ball, type MoveAct, POOL_SEATS, SEATS, SPOTS, type SwimAct, sample } from '../../shared/motion'
 import { CAPACITY, type ClientMsg, type Look, type Outfit, type Player, type ServerMsg, newRoomCode } from '../../shared/protocol'
@@ -49,7 +49,7 @@ async function until<T>(read: () => T | undefined | null | false): Promise<T> {
 }
 
 async function connect(code = room, clientId: string = crypto.randomUUID()) {
-  const res = await exports.default.fetch(`https://pool.test/socket?room=${code}`, {
+  const res = await env.ROOM.getByName(code).fetch(`https://pool.test/socket?room=${code}`, {
     headers: { Upgrade: 'websocket', Origin: 'https://pool.test' },
   })
   const f = new Friend(res.webSocket!, clientId)

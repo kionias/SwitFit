@@ -23,3 +23,32 @@ test('accepts a valid room from our own page', async () => {
   res.webSocket!.accept()
   res.webSocket!.close()
 })
+
+test('routes different room codes to the same shared room in single mode', async () => {
+  const item = { style: 0, color: '#12abef' }
+  const look = { gender: 'f', suit: item, cap: item, goggles: item, fins: { color: '#c62f9b', tip: '#ffffff' } }
+  const resA = await get('?room=abcdefgh2345', ws)
+  const resB = await get('?room=zyxwvuts7654', ws)
+  expect(resA.status).toBe(101)
+  expect(resB.status).toBe(101)
+
+  const wsA = resA.webSocket!
+  const wsB = resB.webSocket!
+  wsA.accept()
+  wsB.accept()
+
+  const nextMsg = (sock: WebSocket) =>
+    new Promise<any>((resolve) => sock.addEventListener('message', (e) => resolve(JSON.parse(String(e.data))), { once: true }))
+
+  wsA.send(JSON.stringify({ t: 'join', name: '민지', look, clientId: '3f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3d' }))
+  const welcomeA = await nextMsg(wsA)
+  expect(welcomeA.t).toBe('welcome')
+
+  wsB.send(JSON.stringify({ t: 'join', name: '철수', look, clientId: '4f1c1c9e-6f0a-4f6e-9a55-0d6b7a1f2c3e' }))
+  const welcomeB = await nextMsg(wsB)
+  expect(welcomeB.t).toBe('welcome')
+  expect(welcomeB.players.map((p: any) => p.name)).toEqual(expect.arrayContaining(['민지', '철수']))
+
+  wsA.close()
+  wsB.close()
+})

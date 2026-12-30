@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { MAX_NAME, cleanName } from '../shared/protocol'
 import { type Profile, loadProfile, saveProfile } from './profile'
 
-export function Entry({ invited, onEnter }: { invited: boolean; onEnter: (p: Profile) => void }) {
+export function Entry({ invited, singleRoom = false, onEnter }: { invited: boolean; singleRoom?: boolean; onEnter: (p: Profile) => void }) {
   const [saved] = useState(loadProfile)
   const [name, setName] = useState(saved.name)
   const [gender, setGender] = useState(saved.look.gender)
@@ -22,7 +22,7 @@ export function Entry({ invited, onEnter }: { invited: boolean; onEnter: (p: Pro
   return (
     <main className="card">
       <h1>SwitFit</h1>
-      <p>{invited ? '친구들이 기다리는 광장으로 들어가요.' : '링크 하나면 친구 30명까지 모여 함께 수영할 수 있어요.'}</p>
+      <p>{singleRoom ? '모두가 함께 모이는 광장으로 들어가요.' : invited ? '친구들이 기다리는 광장으로 들어가요.' : '링크 하나면 친구 30명까지 모여 함께 수영할 수 있어요.'}</p>
       <form onSubmit={submit} noValidate>
         <label className="field">
           닉네임
@@ -42,7 +42,7 @@ export function Entry({ invited, onEnter }: { invited: boolean; onEnter: (p: Pro
         </fieldset>
         <button className="primary">광장으로 가기</button>
       </form>
-      <p className="help">링크를 아는 사람은 누구나 들어올 수 있어요.</p>
+      <p className="help">{singleRoom ? 'SwitFit에 들어온 모든 친구와 같은 광장에서 만나요.' : '링크를 아는 사람은 누구나 들어올 수 있어요.'}</p>
     </main>
   )
 }
